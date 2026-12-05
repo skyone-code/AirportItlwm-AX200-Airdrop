@@ -1,0 +1,636 @@
+// Model of a peer's AWDL channel sequence. It answers two questions only:
+// may we transmit now, and when is the peer's next present window.
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace AWDL {
+
+constexpr unsigned kPeerSeqEntries = 16;
+constexpr uint64_t kPeerScheduleStaleUS = 2000000;
+constexpr uint64_t kPeerPauseEarlyUS = 3000;
+constexpr uint64_t kPeerResumeLateUS = 1000;
+constexpr uint64_t kPeerPauseMaxUS = 150000;
+constexpr uint64_t kPeerPauseCeilingUS = 450000;
+constexpr uint64_t kPeerEdgeUS = 1500;
+constexpr uint32_t kPeerCalibrateFrames = 300;
+constexpr uint32_t kPeerCalibrateMaxAwayPercent = 3;
+constexpr uint64_t kPeerPhaseJumpUS = 8192;
+constexpr unsigned kPeerDozeMaxEntries = 5;
+
+struct PeerSyncInfo {
+    uint16_t awCounter;
+    uint16_t downCounterTU;
+    uint16_t awPeriodTU;
+    uint8_t channels[kPeerSeqEntries];
+    uint16_t awExtTU;
+    uint16_t awCommonTU;
+    uint8_t presenceMode;
+};
+
+namespace peer_schedule_detail {
+
+inline uint16_t le16(const uint8_t *bytes)
+{
+    return static_cast<uint16_t>(bytes[0] | (bytes[1] << 8));
+}
+
+inline uint8_t pickChannel(const uint8_t *value)
+{
+    return value[1] == 1 ? value[7] : value[6];
+}
+
+inline bool channelClassValid(uint8_t channel, uint8_t opClass)
+{
+    if (channel <= 14)
+        return opClass >= 81 && opClass <= 84;
+    return opClass >= 115 && opClass <= 130;
+}
+
+inline uint32_t sequenceIndex(uint32_t eaw, uint8_t offset)
+{
+    return (eaw + offset) % kPeerSeqEntries;
+}
+
+}  // namespace peer_schedule_detail
+
+inline bool peerSyncFromAction(const uint8_t *frame, size_t length,
+                               PeerSyncInfo *out,
+                               bool *badSequence = nullptr)
+{
+    if (badSequence != nullptr)
+        *badSequence = false;
+    if (frame == nullptr || out == nullptr || length < 40)
+        return false;
+
+    PeerSyncInfo parsed{};
+    bool haveSync = false;
+    bool haveSequence = false;
+
+    const uint8_t *cursor = frame + 40;
+    const uint8_t *const end = frame + length;
+
+    while (static_cast<size_t>(end - cursor) >= 3) {
+        const uint8_t type = cursor[0];
+        const size_t valueBytes =
+            static_cast<size_t>(cursor[1]) |
+            (static_cast<size_t>(cursor[2]) << 8);
+
+        if (type == 18 && badSequence != nullptr)
+            *badSequence = true;
+        if (static_cast<size_t>(end - cursor) < 3 + valueBytes)
+            return false;
+
+        const uint8_t *value = cursor + 3;
+        switch (type) {
+        case 4:
+            if (valueBytes >= 31) {
+                parsed.downCounterTU = peer_schedule_detail::le16(value + 1);
+                parsed.awPeriodTU = peer_schedule_detail::le16(value + 5);
+                parsed.awCounter = peer_schedule_detail::le16(value + 29);
+                parsed.awExtTU = peer_schedule_detail::le16(value + 11);
+                parsed.awCommonTU = peer_schedule_detail::le16(value + 13);
+                parsed.presenceMode = value[27];
+
+                haveSync = value[27] == 4 &&
+                           parsed.awPeriodTU >= 8 && parsed.awPeriodTU <= 64 &&
+                           parsed.downCounterTU <=
+                               static_cast<uint32_t>(parsed.awPeriodTU) * 4;
+            }
+            break;
+
+        case 18: {
+            if (haveSequence)
+                return false;
+            if (valueBytes < 6 + 2 * kPeerSeqEntries)
+                return false;
+            if (value[0] != static_cast<uint8_t>(kPeerSeqEntries - 1))
+                return false;
+            if (value[1] != 1 && value[1] != 3)
+                return false;
+            if (value[2] != 0 || value[3] != 3 ||
+                value[4] != 0xff || value[5] != 0xff)
+                return false;
+
+            for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+                const uint8_t low = value[6 + 2 * slot];
+                const uint8_t high = value[7 + 2 * slot];
+                if (low == 0xff && high == 0xff)
+                    continue;
+
+                const uint8_t channel =
+                    value[1] == 1 ? high : low;
+                const uint8_t opClass =
+                    value[1] == 3 ? high : 0;
+                if (channel != 0) {
+                    if (channel > 177)
+                        return false;
+                    if (value[1] == 3 &&
+                        !peer_schedule_detail::channelClassValid(channel,
+                                                                 opClass))
+                        return false;
+                }
+                parsed.channels[slot] = channel;
+            }
+
+            haveSequence = true;
+            if (badSequence != nullptr)
+                *badSequence = false;
+            break;
+        }
+
+        default:
+            break;
+        }
+
+        cursor += 3 + valueBytes;
+    }
+
+    if (!haveSync || !haveSequence)
+        return false;
+    *out = parsed;
+    return true;
+}
+
+struct PeerSchedule {
+    bool valid;
+    uint64_t heardUS;
+    uint64_t anchorEndUS;
+    uint64_t eawUS;
+    uint32_t anchorEaw;
+    uint8_t channels[kPeerSeqEntries];
+    uint8_t ourChannel;
+
+    uint32_t bins[kPeerSeqEntries];
+    uint32_t binFrames;
+    bool calibrated;
+    uint8_t offset;
+    uint32_t sequenceChanges;
+    uint32_t calibrations;
+    uint32_t decalibrations;
+
+    uint32_t checkedFrames;
+    uint32_t awayFrames;
+    uint32_t lastAwayEntry;
+    bool multipleAwayEntries;
+
+    bool assumeZero;
+    bool refuted;
+    uint32_t refutations;
+
+    void reset()
+    {
+        const bool preserve = assumeZero;
+        *this = PeerSchedule{};
+        assumeZero = preserve;
+    }
+
+    bool known() const
+    {
+        return calibrated || (assumeZero && !refuted);
+    }
+
+    uint8_t entryOffset() const
+    {
+        return calibrated ? offset : 0;
+    }
+
+    unsigned presentEntries() const
+    {
+        unsigned count = 0;
+        for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot)
+            count += (channels[slot] == ourChannel);
+        return count;
+    }
+
+    void clearEvidence()
+    {
+        memset(bins, 0, sizeof(bins));
+        binFrames = 0;
+        checkedFrames = 0;
+        awayFrames = 0;
+        multipleAwayEntries = false;
+    }
+
+    void invalidate()
+    {
+        valid = false;
+        if (calibrated)
+            ++decalibrations;
+        calibrated = false;
+        refuted = false;
+        clearEvidence();
+    }
+
+    void note(const PeerSyncInfo &sync, uint64_t nowUS, uint8_t channel)
+    {
+        const uint64_t periodUS =
+            static_cast<uint64_t>(sync.awPeriodTU) * 4 * 1024;
+        const uint64_t endUS =
+            nowUS + static_cast<uint64_t>(sync.downCounterTU) * 1024;
+
+        if (valid &&
+            memcmp(channels, sync.channels, sizeof(channels)) != 0) {
+            ++sequenceChanges;
+            clearEvidence();
+        }
+
+        const bool stale = !fresh(nowUS);
+        const bool wrongChannel = channel != ourChannel;
+        const bool wrongPeriod = periodUS != eawUS;
+        if (valid && (stale || wrongChannel || wrongPeriod)) {
+            invalidate();
+        } else if (valid && eawUS != 0) {
+            uint64_t into = 0;
+            const uint32_t predicted = eawAt(endUS, &into);
+            const uint32_t expected = sync.awCounter / 4 + 1;
+            const bool aligned =
+                ((predicted - expected) & 0x3fffU) == 0 &&
+                into <= kPeerPhaseJumpUS;
+            const bool trailing =
+                ((predicted + 1 - expected) & 0x3fffU) == 0 &&
+                (eawUS - into) <= kPeerPhaseJumpUS;
+            if (!aligned && !trailing)
+                invalidate();
+        }
+
+        memcpy(channels, sync.channels, sizeof(channels));
+        ourChannel = channel;
+        eawUS = periodUS;
+        anchorEaw = sync.awCounter / 4;
+        anchorEndUS = endUS;
+        heardUS = nowUS;
+        valid = true;
+    }
+
+    bool fresh(uint64_t nowUS) const
+    {
+        if (!valid)
+            return false;
+        if (nowUS < heardUS)
+            return false;
+        return (nowUS - heardUS) < kPeerScheduleStaleUS;
+    }
+
+    uint32_t eawAt(uint64_t at, uint64_t *intoUS) const
+    {
+        const int64_t delta =
+            static_cast<int64_t>(at) - static_cast<int64_t>(anchorEndUS);
+        const int64_t period = static_cast<int64_t>(eawUS);
+        int64_t windows;
+        if (delta >= 0) {
+            windows = delta / period;
+        } else {
+            windows = -((-delta + period - 1) / period);
+        }
+        if (intoUS != nullptr)
+            *intoUS = static_cast<uint64_t>(delta - windows * period);
+        return static_cast<uint32_t>(
+            static_cast<int64_t>(anchorEaw) + 1 + windows);
+    }
+
+    bool presentInEntry(uint32_t eaw) const
+    {
+        return channels[peer_schedule_detail::sequenceIndex(eaw,
+                                                            entryOffset())] ==
+               ourChannel;
+    }
+
+    uint8_t channelAt(uint64_t at) const
+    {
+        if (!known() || !fresh(at) || !eawUS)
+            return 0;
+        uint64_t into = 0;
+        return channels[peer_schedule_detail::sequenceIndex(
+                            eawAt(at, &into), entryOffset())];
+    }
+
+    void notePeerFrame(uint64_t at, uint8_t heardOn = 0)
+    {
+        if (!fresh(at) || !eawUS)
+            return;
+
+        uint64_t into = 0;
+        const uint32_t eaw = eawAt(at, &into);
+        if (into < kPeerEdgeUS || (eawUS - into) < kPeerEdgeUS)
+            return;
+
+        const bool awayChannel = heardOn != 0 && heardOn != ourChannel;
+        if (awayChannel && !known())
+            return;
+
+        if (known()) {
+            ++checkedFrames;
+            const bool matches = awayChannel
+                ? channels[peer_schedule_detail::sequenceIndex(
+                              eaw, entryOffset())] == heardOn
+                : presentInEntry(eaw);
+            if (!matches) {
+                multipleAwayEntries |=
+                    awayFrames != 0 && lastAwayEntry != eaw;
+                lastAwayEntry = eaw;
+                ++awayFrames;
+            }
+
+            const bool contradiction = checkedFrames >= 200 &&
+                multipleAwayEntries &&
+                (awayFrames * 10) > checkedFrames;
+            if (contradiction) {
+                if (calibrated)
+                    ++decalibrations;
+                else
+                    ++refutations;
+                calibrated = false;
+                refuted = true;
+                clearEvidence();
+                return;
+            }
+            if (checkedFrames >= 400) {
+                checkedFrames = 0;
+                awayFrames = 0;
+                multipleAwayEntries = false;
+            }
+        }
+
+        if (!calibrated && !awayChannel) {
+            if (binFrames >= 4096)
+                clearEvidence();
+            ++bins[eaw % kPeerSeqEntries];
+            ++binFrames;
+            if (binFrames >= kPeerCalibrateFrames)
+                calibrate();
+        }
+    }
+
+    void calibrate()
+    {
+        unsigned away = 0;
+        for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+            if (channels[slot] != ourChannel)
+                ++away;
+        }
+        if (away == 0 || away == kPeerSeqEntries)
+            return;
+
+        uint32_t scores[kPeerSeqEntries];
+        for (unsigned rotation = 0; rotation < kPeerSeqEntries; ++rotation) {
+            uint32_t inAway = 0;
+            for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+                if (channels[(slot + rotation) % kPeerSeqEntries] !=
+                    ourChannel)
+                    inAway += bins[slot];
+            }
+            scores[rotation] = inAway;
+        }
+
+        uint32_t best = 0xffffffffU;
+        uint32_t second = 0xffffffffU;
+        uint8_t bestOffset = 0;
+        for (unsigned rotation = 0; rotation < kPeerSeqEntries; ++rotation) {
+            const uint32_t inAway = scores[rotation];
+            if (inAway < best) {
+                second = best;
+                best = inAway;
+                bestOffset = static_cast<uint8_t>(rotation);
+            } else if (inAway < second) {
+                second = inAway;
+            }
+        }
+
+        if ((best * 100) >
+                (binFrames * kPeerCalibrateMaxAwayPercent) ||
+            second <= best)
+            return;
+
+        offset = bestOffset;
+        calibrated = true;
+        refuted = false;
+        ++calibrations;
+        checkedFrames = 0;
+        awayFrames = 0;
+    }
+
+    uint64_t awUS() const { return eawUS / 4; }
+
+    bool timingUsable(uint64_t at, bool assumeOffsetZero) const
+    {
+        if (!fresh(at) || !eawUS)
+            return false;
+        return known() || assumeOffsetZero;
+    }
+
+    bool presentForTiming(uint32_t eaw) const
+    {
+        return channels[peer_schedule_detail::sequenceIndex(eaw,
+                                                            entryOffset())] ==
+               ourChannel;
+    }
+
+    bool inPresentAwStart(uint64_t at, uint64_t windowUS,
+                          bool assumeOffsetZero = false) const
+    {
+        if (!timingUsable(at, assumeOffsetZero))
+            return false;
+        uint64_t into = 0;
+        const uint32_t eaw = eawAt(at, &into);
+        return presentForTiming(eaw) &&
+               (into % awUS()) < windowUS;
+    }
+
+    uint64_t usUntilPresentAw(uint64_t at,
+                              bool assumeOffsetZero = false) const
+    {
+        if (!timingUsable(at, assumeOffsetZero))
+            return 0;
+
+        uint64_t into = 0;
+        eawAt(at, &into);
+        uint64_t ahead = awUS() - (into % awUS());
+
+        for (unsigned step = 0;
+             step < kPeerSeqEntries * 4;
+             ++step, ahead += awUS()) {
+            uint64_t nextInto = 0;
+            const uint32_t eaw = eawAt(at + ahead, &nextInto);
+            if (presentForTiming(eaw))
+                return ahead;
+        }
+        return 0;
+    }
+
+    uint64_t pauseLimitUS(uint64_t at) const
+    {
+        if (!known() || !fresh(at) || !eawUS)
+            return kPeerPauseMaxUS;
+
+        uint64_t into = 0;
+        uint32_t eaw = eawAt(at, &into);
+        uint64_t limit =
+            kPeerPauseEarlyUS + kPeerResumeLateUS + 2000;
+
+        const bool presentNow = presentInEntry(eaw);
+        limit += eawUS - into;
+        ++eaw;
+        if (!presentNow)
+            limit -= kPeerPauseEarlyUS;
+
+        for (unsigned slot = 0;
+             slot < kPeerSeqEntries && !presentInEntry(eaw);
+             ++slot, ++eaw)
+            limit += eawUS;
+
+        return limit > kPeerPauseCeilingUS
+            ? kPeerPauseCeilingUS
+            : limit;
+    }
+
+    bool shouldPause(uint64_t at) const
+    {
+        if (!known() || !fresh(at) || !eawUS)
+            return false;
+
+        uint64_t into = 0;
+        const uint32_t eaw = eawAt(at, &into);
+        if (!presentInEntry(eaw))
+            return true;
+
+        const bool leaving =
+            (eawUS - into) <= kPeerPauseEarlyUS &&
+            !presentInEntry(eaw + 1);
+        const bool returning =
+            into < kPeerResumeLateUS && !presentInEntry(eaw - 1);
+        return leaving || returning;
+    }
+
+    enum class SendGate : uint8_t { Open, Away, Doze };
+
+    SendGate sendGate(uint64_t at, bool dozing, uint64_t awWindowUS) const
+    {
+        if (!known() || !fresh(at) || !eawUS)
+            return SendGate::Open;
+        if (shouldPause(at))
+            return SendGate::Away;
+
+        if (!dozing)
+            return SendGate::Open;
+        uint64_t into = 0;
+        eawAt(at, &into);
+        if ((into % awUS()) >= awWindowUS)
+            return SendGate::Doze;
+        return SendGate::Open;
+    }
+};
+
+constexpr uint64_t kPeerPauseHoldOffUS = 50000;
+
+struct PeerPauseState {
+    bool paused;
+    uint64_t pausedSinceUS;
+    uint64_t pausedTotalUS;
+    uint64_t holdOffUntilUS;
+    uint32_t pauses;
+    uint32_t resumes;
+    uint32_t forcedResumes;
+    uint32_t commandErrors;
+    uint32_t framesHeldBack;
+    uint64_t limitUS;
+
+    int step(bool want, uint64_t nowUS,
+             uint64_t newLimitUS = kPeerPauseMaxUS)
+    {
+        const uint64_t allowance =
+            limitUS ? limitUS : kPeerPauseMaxUS;
+        if (paused && nowUS >= pausedSinceUS &&
+            (nowUS - pausedSinceUS) >= allowance) {
+            ++forcedResumes;
+            holdOffUntilUS = nowUS + kPeerPauseHoldOffUS;
+            want = false;
+        }
+
+        if (want && nowUS < holdOffUntilUS)
+            want = false;
+        if (want == paused)
+            return 0;
+
+        if (want) {
+            paused = true;
+            pausedSinceUS = nowUS;
+            limitUS = newLimitUS;
+            ++pauses;
+            return 1;
+        }
+
+        paused = false;
+        if (nowUS >= pausedSinceUS)
+            pausedTotalUS += nowUS - pausedSinceUS;
+        ++resumes;
+        return -1;
+    }
+};
+
+constexpr uint64_t kPeerBulkCheckUS = 250000;
+constexpr uint32_t kPeerBulkFramesPerSec = 1000;
+constexpr uint32_t kPeerQuietFramesPerSec = 300;
+
+struct PeerBulkState {
+    uint64_t lastUS;
+    uint32_t lastFrames;
+    uint32_t quietChecks;
+    uint32_t changes;
+    bool active;
+
+    bool note(uint64_t nowUS, uint32_t frames)
+    {
+        if (!lastUS || nowUS < lastUS) {
+            lastUS = nowUS;
+            lastFrames = frames;
+            return active;
+        }
+
+        const uint64_t elapsed = nowUS - lastUS;
+        if (elapsed < kPeerBulkCheckUS)
+            return active;
+
+        const uint64_t perSecond =
+            static_cast<uint64_t>(frames - lastFrames) * 1000000 / elapsed;
+        lastUS = nowUS;
+        lastFrames = frames;
+
+        enum Phase { StillIdle, GoesActive, GoesQuiet, Stays };
+        Phase phase;
+        if (!active) {
+            phase = perSecond >= kPeerBulkFramesPerSec ? GoesActive : StillIdle;
+        } else if (perSecond < kPeerQuietFramesPerSec) {
+            phase = GoesQuiet;
+        } else {
+            phase = Stays;
+        }
+
+        switch (phase) {
+        case GoesActive:
+            active = true;
+            quietChecks = 0;
+            ++changes;
+            break;
+        case GoesQuiet:
+            ++quietChecks;
+            if (quietChecks >= 2) {
+                active = false;
+                quietChecks = 0;
+                ++changes;
+            }
+            break;
+        case Stays:
+            quietChecks = 0;
+            break;
+        case StillIdle:
+            break;
+        }
+        return active;
+    }
+};
+
+}  // namespace AWDL

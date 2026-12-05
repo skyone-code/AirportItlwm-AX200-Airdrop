@@ -1,0 +1,1480 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0110707583FF308E151C8839 /* ieee80211_ra.c in Sources */ = {isa = PBXBuildFile; fileRef = 1181937167B381D2196EB432 /* ieee80211_ra.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		0290436FDE49EF65F2B025AA /* ieee80211_rssadapt.c in Sources */ = {isa = PBXBuildFile; fileRef = 2C48DC831E0F04A6E0ED3CA1 /* ieee80211_rssadapt.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		031BB1D156184CAA95A51164 /* nvm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8CE25313F55E201BBF92E4E7 /* nvm.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		033CB9AC7CA53B33A498D65B /* ieee80211_sae.c in Sources */ = {isa = PBXBuildFile; fileRef = F4A8586F0B5481514AE4F6EB /* ieee80211_sae.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		04DAEB1627AE3C905ECEF1A6 /* idgen.c in Sources */ = {isa = PBXBuildFile; fileRef = 0B59400D9ECADAD2F3461C8C /* idgen.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		058D78A09537AFD0AB156832 /* arc4.c in Sources */ = {isa = PBXBuildFile; fileRef = E438155094A16B23AF95C7DA /* arc4.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		07CE57415B7FED4B85246BE9 /* sha1-pbkdf2.c in Sources */ = {isa = PBXBuildFile; fileRef = 2D1D8435F828CA4A1CD1858B /* sha1-pbkdf2.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		07E6FC2610B80F31E758D409 /* IOPCIEDeviceWrapper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8DC23DC607F82247D439975E /* IOPCIEDeviceWrapper.cpp */; };
+		09CBD9C3BE429F02BBC6849C /* ieee80211_input.c in Sources */ = {isa = PBXBuildFile; fileRef = 5F418C244AECA1BBC0BDF5C3 /* ieee80211_input.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		09E32EA64C717B6182255355 /* utils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 02FD52AECCDFB1694ECF328C /* utils.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		0B30472C6BDF3FFFD9CD4925 /* ItlHalService.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 837A71D96204AC74C1A3F1A3 /* ItlHalService.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		0CA9E4CBF3D214078705C624 /* led.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D96AD226F8C2784EC2E5ECE5 /* led.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		106CBB23975E0131B453BF06 /* cmac.c in Sources */ = {isa = PBXBuildFile; fileRef = D48D938BE0BA14B91FC44162 /* cmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		10B1C18A218F72C2CE46295F /* tx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B8579F83A84C5D74D2F3428C /* tx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		125B671E07D4D2E189CD4366 /* ieee80211_mira.c in Sources */ = {isa = PBXBuildFile; fileRef = 4E081D51A4A3064D10C52B12 /* ieee80211_mira.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		1271B3A3717312FEB4AB9E08 /* CTimeout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 39AF2C5B596837D500A7E435 /* CTimeout.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		127740941DC5997BF8A90BF3 /* rijndael.c in Sources */ = {isa = PBXBuildFile; fileRef = 3526D629BF09F6D48809523B /* rijndael.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		14432794CC42C2938453C967 /* set_key.c in Sources */ = {isa = PBXBuildFile; fileRef = 053A4E2BA1CB50D14CED96BA /* set_key.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		159F1C925674026E768A9CA4 /* fw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1BA9450F72EDF37AE06D43C7 /* fw.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		16054C9336F4FC3474C98F55 /* rmd160.c in Sources */ = {isa = PBXBuildFile; fileRef = B61E888094950A323DD82591 /* rmd160.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		18E1E0B80627552ACA89B89B /* WCL.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3000BF14F82230EFC6A32985 /* WCL.cpp */; };
+		1A187C722830D22F0BA2133B /* ieee80211_input.c in Sources */ = {isa = PBXBuildFile; fileRef = 5F418C244AECA1BBC0BDF5C3 /* ieee80211_input.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		1D899F74606E606085FBA815 /* ieee80211_sae.c in Sources */ = {isa = PBXBuildFile; fileRef = F4A8586F0B5481514AE4F6EB /* ieee80211_sae.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		1E0D1B9A81F21ABE78E7C6BA /* rs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 800AA12D974CB08A8F5C7317 /* rs.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		1EE6F95E6A0F2F575346EC28 /* aes.c in Sources */ = {isa = PBXBuildFile; fileRef = DBE8363739287711D66E4F9B /* aes.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		1F1B5FBC8DB8A9E807A88F2E /* cmac.c in Sources */ = {isa = PBXBuildFile; fileRef = D48D938BE0BA14B91FC44162 /* cmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		21F1D81B181AFE26AFD8F2BB /* rx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F440F48B8F451AABBC7B33DB /* rx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		2231DDD3952D1BAC4C7ECFA9 /* ItlDma.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 00E700F09E6183BE94DBF4CB /* ItlDma.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		23096224E88E2B59FF19B55B /* michael.c in Sources */ = {isa = PBXBuildFile; fileRef = EC7C0F708559BB9DE0DE962B /* michael.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		2440062CAB93ECF84B16D93D /* _ifq.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6EF945D25F9F81ABAAC1C3D6 /* _ifq.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		262FCF05FF1B835D9CEB4180 /* compat.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7E8A3253598F62980C81C96D /* compat.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		280534B4189584F2FA0FF563 /* rijndael.c in Sources */ = {isa = PBXBuildFile; fileRef = 3526D629BF09F6D48809523B /* rijndael.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		284C6BBB3EC6557F09D81E3E /* power.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F56DF9FDBF3B38CA6AB47BA6 /* power.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		28C67777715E2DB906091A74 /* ieee80211_node.c in Sources */ = {isa = PBXBuildFile; fileRef = 5CD78F4BD47584A01D66FC97 /* ieee80211_node.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		29769173703663191B01AD62 /* rx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F440F48B8F451AABBC7B33DB /* rx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		29A81D605B8E2C6AD16B16A6 /* sha1-pbkdf2.c in Sources */ = {isa = PBXBuildFile; fileRef = 2D1D8435F828CA4A1CD1858B /* sha1-pbkdf2.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		2C4876A6B8FA04170E390AB6 /* _mbuf.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0078D7EFC8B2E0EA245BE87C /* _mbuf.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		2D06F0A3C3E3B6195B04F980 /* AirportItlwmEthernetInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 33F621A0DA1357EF41E625E8 /* AirportItlwmEthernetInterface.cpp */; };
+		2ED3851F58E5732AD85FB60D /* ieee80211_crypto_ccmp.c in Sources */ = {isa = PBXBuildFile; fileRef = CC7659BEC8CD0E1718A809EC /* ieee80211_crypto_ccmp.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		30DAA4E795BD020A417F7389 /* power.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F56DF9FDBF3B38CA6AB47BA6 /* power.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		31C16896155BCBC3788D8D25 /* fw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1BA9450F72EDF37AE06D43C7 /* fw.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		33316E9DFCA73916CF99710C /* AirportItlwmV2.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AEA3D7E9B8FAF786FEC8A0E4 /* AirportItlwmV2.cpp */; };
+		338BE4E3688D54B19A8091AA /* ieee80211_sae.c in Sources */ = {isa = PBXBuildFile; fileRef = F4A8586F0B5481514AE4F6EB /* ieee80211_sae.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		33CD74985657E6B3AE52D9E1 /* ecb3_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = 92891FAA6AA7B8AFF4036F37 /* ecb3_enc.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		34318ABC72B8C5C89AA17279 /* blf.c in Sources */ = {isa = PBXBuildFile; fileRef = A4519920B02E7DD4163F663B /* blf.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		343370A73C1F42D5EB469BCE /* ieee80211_node.c in Sources */ = {isa = PBXBuildFile; fileRef = 5CD78F4BD47584A01D66FC97 /* ieee80211_node.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		35137F9B8283E26DCDDE0CC8 /* fw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1BA9450F72EDF37AE06D43C7 /* fw.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		35178FC52276C4E4A315B022 /* ieee80211_crypto_ccmp.c in Sources */ = {isa = PBXBuildFile; fileRef = CC7659BEC8CD0E1718A809EC /* ieee80211_crypto_ccmp.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		357B9289483E90BECEFE3469 /* io.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 470082B6413FB91924F9CC0B /* io.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		35A22A36526CBBC9B22BA452 /* phy.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BD6D0F3B6BC37DD28B93DDC4 /* phy.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		35AB0B203F10E3DDE731DE75 /* tx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B8579F83A84C5D74D2F3428C /* tx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		378CAF4A5DF14BA7FB92450C /* hmac.c in Sources */ = {isa = PBXBuildFile; fileRef = 3A9EA142D3BF2ABA0AECCFE4 /* hmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		3CDE9442BAAF4F184F734D1E /* gmac.c in Sources */ = {isa = PBXBuildFile; fileRef = B39CFE08C5CC4A187B3AF70A /* gmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		4118E0BBBA1A7E08F0C9097A /* ieee80211_pae_output.c in Sources */ = {isa = PBXBuildFile; fileRef = 53EE121C18ACC6B96B539763 /* ieee80211_pae_output.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		4354C4C847CC4B0C39BA231E /* _ifq.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6EF945D25F9F81ABAAC1C3D6 /* _ifq.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		447D57B7365CF7667C573A45 /* sha1.c in Sources */ = {isa = PBXBuildFile; fileRef = 8D297A64DE946E139F2E4056 /* sha1.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		45A0974D05D0225A75609997 /* rs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 800AA12D974CB08A8F5C7317 /* rs.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		45BADAF28FB5B7CB4B796060 /* ieee80211_ra.c in Sources */ = {isa = PBXBuildFile; fileRef = 1181937167B381D2196EB432 /* ieee80211_ra.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		47CD6706FFFD57C6C5BA24B3 /* ieee80211.c in Sources */ = {isa = PBXBuildFile; fileRef = 08FE3D5068FB318C82D90B66 /* ieee80211.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		48679A2CA00126AE0F393C8C /* AirportItlwmSkywalkInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 56E6FBEC4B0AF563060120A6 /* AirportItlwmSkywalkInterface.cpp */; };
+		4A041C7D41CDE4FD2A59924A /* zutil.c in Sources */ = {isa = PBXBuildFile; fileRef = DAEB2221BD4D4CD0BE78EC4C /* zutil.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		4A0F127968AE541E2B2C55AA /* ieee80211_regdomain.c in Sources */ = {isa = PBXBuildFile; fileRef = 71C38CE7AB65DBEF7E4ADFB8 /* ieee80211_regdomain.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		4AEE4778360BAC92D15C1A27 /* aes.c in Sources */ = {isa = PBXBuildFile; fileRef = DBE8363739287711D66E4F9B /* aes.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		4B2B96F28AC2928317F5051F /* ItlIwm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D4DA2052495D5C93E52F1 /* ItlIwm.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		4D4C1370910E5E00029AC208 /* ItlIwx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 030A6EA2DB422A0581F1CF24 /* ItlIwx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		503AF65F976C6ECDEC793DA7 /* mac80211.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 10BCCF535A785B4D4B59E9FD /* mac80211.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		51FECDAFAF3C8EDFE1104F34 /* michael.c in Sources */ = {isa = PBXBuildFile; fileRef = EC7C0F708559BB9DE0DE962B /* michael.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		52292F3D56ED177AD3A1A480 /* nvm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8CE25313F55E201BBF92E4E7 /* nvm.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		52C1DB5A7244D10C6587C3B0 /* ecb3_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = 92891FAA6AA7B8AFF4036F37 /* ecb3_enc.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		546C90A04FB50E9F8813E8DD /* compat.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7E8A3253598F62980C81C96D /* compat.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		54A937F59C1E0C21AFB353CE /* AWDLBuildGuard.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8C793E73B4838D1C5CAD9C0D /* AWDLBuildGuard.cpp */; };
+		58A785270CD04FDB6B8196F7 /* ieee80211_amrr.c in Sources */ = {isa = PBXBuildFile; fileRef = 4CCF01DC18F952DDD713307D /* ieee80211_amrr.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		58E7D77108C9305B06AAEA8F /* ieee80211.c in Sources */ = {isa = PBXBuildFile; fileRef = 08FE3D5068FB318C82D90B66 /* ieee80211.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		5BBA182D78B9B477322F3B6B /* ieee80211_ioctl.c in Sources */ = {isa = PBXBuildFile; fileRef = C85D1AC7CD8F2C1CDE31259B /* ieee80211_ioctl.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		5D4116689139379385ABC5E0 /* power.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F56DF9FDBF3B38CA6AB47BA6 /* power.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		5F917B940DE5D8030EB004DC /* _string.c in Sources */ = {isa = PBXBuildFile; fileRef = 24A9592C7143F243DCB1C413 /* _string.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		5F927AE9F99AF0F3EF0BF6ED /* ItlIwm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D4DA2052495D5C93E52F1 /* ItlIwm.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		5FABFAC2CB8C8501AE9F0CE7 /* ieee80211_crypto_wep.c in Sources */ = {isa = PBXBuildFile; fileRef = E87CDCD53AD26122865092A4 /* ieee80211_crypto_wep.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		5FFDAADE35444C741574B332 /* hmac.c in Sources */ = {isa = PBXBuildFile; fileRef = 3A9EA142D3BF2ABA0AECCFE4 /* hmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		61BFB4186CB82602C90CFEB6 /* ieee80211_proto.c in Sources */ = {isa = PBXBuildFile; fileRef = EFCD7A9ED296D37A942D470F /* ieee80211_proto.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		639A04F67AAE2D97283F9BDB /* coex.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AA82D5908F1988F28EA0D06 /* coex.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		65E79D022223443F679F9AD9 /* blf.c in Sources */ = {isa = PBXBuildFile; fileRef = A4519920B02E7DD4163F663B /* blf.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		678C39D94D9E9099FFEFEA5A /* ieee80211_ioctl.c in Sources */ = {isa = PBXBuildFile; fileRef = C85D1AC7CD8F2C1CDE31259B /* ieee80211_ioctl.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		682DF8B3041CAFB21349C1E2 /* ieee80211_proto.c in Sources */ = {isa = PBXBuildFile; fileRef = EFCD7A9ED296D37A942D470F /* ieee80211_proto.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		68BCFEAD47EAAC67F1CE6E02 /* rmd160.c in Sources */ = {isa = PBXBuildFile; fileRef = B61E888094950A323DD82591 /* rmd160.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		68F89ED8F088C0C45CA91B4F /* ItlIwm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D4DA2052495D5C93E52F1 /* ItlIwm.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		69735B163FF5FCDCFB547433 /* key_wrap.c in Sources */ = {isa = PBXBuildFile; fileRef = 30A159FFBF6DBC7669C196A1 /* key_wrap.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		6BF517AC90BBDBCE6627575B /* sha2.c in Sources */ = {isa = PBXBuildFile; fileRef = C1636224D5C9B93DBAB3B082 /* sha2.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		6D8D36310E4FBE1C162B23E2 /* aes.c in Sources */ = {isa = PBXBuildFile; fileRef = DBE8363739287711D66E4F9B /* aes.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		6DB88B52E2C4F10626CE2E33 /* ieee80211_rssadapt.c in Sources */ = {isa = PBXBuildFile; fileRef = 2C48DC831E0F04A6E0ED3CA1 /* ieee80211_rssadapt.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		6FAD852E4CFC810EFA86D46B /* AirportItlwmEthernetInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 33F621A0DA1357EF41E625E8 /* AirportItlwmEthernetInterface.cpp */; };
+		6FE89AA82438A98E41C2F5B4 /* timeout.c in Sources */ = {isa = PBXBuildFile; fileRef = 2A1C6A26D52D5CE595A5FB92 /* timeout.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		70076FFEF6436D0F9D524196 /* ec_p256_m31.c in Sources */ = {isa = PBXBuildFile; fileRef = DC804880C6A340FBCDC1298C /* ec_p256_m31.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		702ED5B3BED55DC6C9DAAE69 /* ieee80211_crypto_bip.c in Sources */ = {isa = PBXBuildFile; fileRef = 0716C6D6853CB76637D09C7B /* ieee80211_crypto_bip.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		71C3BE8AFDAB78597D92CC3C /* ecb_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = AE835BB83A5E1B7657B7CDC6 /* ecb_enc.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		71C89F7F348A28037E4DE4A3 /* ctxt.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 496527E829138ED39135AFAB /* ctxt.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7255CDC8D1B2BBE4224B87E4 /* scan.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 49C51E6DB5DCB78B1F072A58 /* scan.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		73C1946E4AE70940BC858E34 /* arp.c in Sources */ = {isa = PBXBuildFile; fileRef = F446BAA4B8F4E617949CFE52 /* arp.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		73DDEBF0A5633C2746B77CDF /* timeout.c in Sources */ = {isa = PBXBuildFile; fileRef = 2A1C6A26D52D5CE595A5FB92 /* timeout.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7621606C34ED1F1F6FDCEADB /* ItlHalService.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 837A71D96204AC74C1A3F1A3 /* ItlHalService.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7801F8E14EE90E314A6547D3 /* ecb_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = AE835BB83A5E1B7657B7CDC6 /* ecb_enc.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		79768054163CD236B2ACEB2E /* io.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 470082B6413FB91924F9CC0B /* io.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7A6B12A4AF6B79D1C27CEDDC /* hw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2AC41EA4F10561E6587821B1 /* hw.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7A84DF05640307E2AB40ECB9 /* ieee80211_output.c in Sources */ = {isa = PBXBuildFile; fileRef = 8B0D018FF30757E3001AF827 /* ieee80211_output.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7B01F38D66CC4D238B442AB6 /* AirportItlwmEthernetInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 33F621A0DA1357EF41E625E8 /* AirportItlwmEthernetInterface.cpp */; };
+		7B1918B9F0EB4B412F0D681F /* poly1305.c in Sources */ = {isa = PBXBuildFile; fileRef = C81CE5E8A92F5D285C91C64D /* poly1305.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7B794A9AA4DDAC03F44E9F6E /* ieee80211_crypto_ccmp.c in Sources */ = {isa = PBXBuildFile; fileRef = CC7659BEC8CD0E1718A809EC /* ieee80211_crypto_ccmp.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7CB595F2C58F2F705287062B /* ieee80211_proto.c in Sources */ = {isa = PBXBuildFile; fileRef = EFCD7A9ED296D37A942D470F /* ieee80211_proto.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		7DF4AE980B14B27DBEA132D9 /* AirportItlwmV2.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AEA3D7E9B8FAF786FEC8A0E4 /* AirportItlwmV2.cpp */; };
+		7FE35638F136F77BF3EE235F /* FwBinary.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7675BE0C8A561D2C12C7FC44 /* FwBinary.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		80939D163CC43728D00A558E /* WCL.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3000BF14F82230EFC6A32985 /* WCL.cpp */; };
+		81233C64A37AC4F795C830B9 /* ieee80211.c in Sources */ = {isa = PBXBuildFile; fileRef = 08FE3D5068FB318C82D90B66 /* ieee80211.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		83BFE5892BD80CD305D73352 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 148696A77AE28A08448A08A6 /* Cocoa.framework */; };
+		8521276B44A5C4366C9B35BD /* nvm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8CE25313F55E201BBF92E4E7 /* nvm.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		8690600E98F7D3ACE8921D89 /* ItlIwn.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 56BB3ECA262BCC721166020F /* ItlIwn.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		873F2EA61757DD2FD21BC5EC /* arp.c in Sources */ = {isa = PBXBuildFile; fileRef = F446BAA4B8F4E617949CFE52 /* arp.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		87A0F4E0F2B87DFFD2D55A8C /* poly1305.c in Sources */ = {isa = PBXBuildFile; fileRef = C81CE5E8A92F5D285C91C64D /* poly1305.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		88DDABC2E9EFDBAABFD67532 /* ieee80211_pae_input.c in Sources */ = {isa = PBXBuildFile; fileRef = CF1928AE856F498A2F7CA61C /* ieee80211_pae_input.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		8B8B5B8367E48188C22FF447 /* ecb3_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = 92891FAA6AA7B8AFF4036F37 /* ecb3_enc.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		8E5EB88D0F410D9FC85AB15F /* ieee80211_pae_output.c in Sources */ = {isa = PBXBuildFile; fileRef = 53EE121C18ACC6B96B539763 /* ieee80211_pae_output.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		8F8B7F8F67D445930278347E /* rx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F440F48B8F451AABBC7B33DB /* rx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		91E65BB27F2A06668F0CACB1 /* chachapoly.c in Sources */ = {isa = PBXBuildFile; fileRef = 91994167937DAF260E52C3AB /* chachapoly.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9295078BFDCED94B5B805334 /* poly1305.c in Sources */ = {isa = PBXBuildFile; fileRef = C81CE5E8A92F5D285C91C64D /* poly1305.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		92ACAA8F0BE8C42BD5FE8825 /* io.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 470082B6413FB91924F9CC0B /* io.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		93CC6329F8902C7A69E65C64 /* md5.c in Sources */ = {isa = PBXBuildFile; fileRef = 93B481FAE3BE96EBA0A92B82 /* md5.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9403BAC4C40F766FA803D680 /* arc4.c in Sources */ = {isa = PBXBuildFile; fileRef = E438155094A16B23AF95C7DA /* arc4.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		944F8C8BFD896CA345E53B18 /* ItlIwx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 030A6EA2DB422A0581F1CF24 /* ItlIwx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9471D99AA85633D093B20C7E /* idgen.c in Sources */ = {isa = PBXBuildFile; fileRef = 0B59400D9ECADAD2F3461C8C /* idgen.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		94A7E800D8CDAFFE9EE520D6 /* ieee80211_crypto_tkip.c in Sources */ = {isa = PBXBuildFile; fileRef = 71BFA1948F7646595C6A60FC /* ieee80211_crypto_tkip.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		95CEA67EF2CEFD78987DF0B8 /* i31.c in Sources */ = {isa = PBXBuildFile; fileRef = 08756E2CD530D368D12D586F /* i31.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9730DCC3D13B46DA9B66657B /* led.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D96AD226F8C2784EC2E5ECE5 /* led.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9773A6932984AFA39447CAB2 /* _task.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 85721A488E2423B1CC029406 /* _task.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		97B398C48AC3A29CF9EBCA18 /* FwBinary.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7675BE0C8A561D2C12C7FC44 /* FwBinary.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		97C9895776BF66383A741709 /* set_key.c in Sources */ = {isa = PBXBuildFile; fileRef = 053A4E2BA1CB50D14CED96BA /* set_key.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		97E850876F110C62EC59E3E4 /* timeout.c in Sources */ = {isa = PBXBuildFile; fileRef = 2A1C6A26D52D5CE595A5FB92 /* timeout.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		98E674F1BCB917C162904F98 /* IOPCIEDeviceWrapper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8DC23DC607F82247D439975E /* IOPCIEDeviceWrapper.cpp */; };
+		98F75AF7D784B4107AE3E161 /* ieee80211_regdomain.c in Sources */ = {isa = PBXBuildFile; fileRef = 71C38CE7AB65DBEF7E4ADFB8 /* ieee80211_regdomain.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9A88F4C3CEE8071A3A0561E1 /* _string.c in Sources */ = {isa = PBXBuildFile; fileRef = 24A9592C7143F243DCB1C413 /* _string.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9AA3443DE95BB4B19EBA8106 /* ieee80211_crypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 33B9C841E530A9050648CCF7 /* ieee80211_crypto.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9B2089426B371BC8AB368BD1 /* md5.c in Sources */ = {isa = PBXBuildFile; fileRef = 93B481FAE3BE96EBA0A92B82 /* md5.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9CA04741ED2066FBEA1A285F /* coex.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AA82D5908F1988F28EA0D06 /* coex.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9DE7B9D77D1261C67EADCDA8 /* ieee80211_output.c in Sources */ = {isa = PBXBuildFile; fileRef = 8B0D018FF30757E3001AF827 /* ieee80211_output.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9E0B61634F0D0A20EA9FDECF /* ieee80211_crypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 33B9C841E530A9050648CCF7 /* ieee80211_crypto.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		9EB6A08C8CC1972CE9040089 /* ItlDma.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 00E700F09E6183BE94DBF4CB /* ItlDma.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A13703C88CA193370360BD68 /* tx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B8579F83A84C5D74D2F3428C /* tx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A2D364FCF559FA45B25355B3 /* _task.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 85721A488E2423B1CC029406 /* _task.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A2D743714F1EE7F10AF4A6A4 /* ItlDma.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 00E700F09E6183BE94DBF4CB /* ItlDma.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A301F266D3B2B2CEF5318914 /* AirportItlwmSkywalkInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 56E6FBEC4B0AF563060120A6 /* AirportItlwmSkywalkInterface.cpp */; };
+		A43978064D3E026A5FD207F2 /* AWDLBuildGuard.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8C793E73B4838D1C5CAD9C0D /* AWDLBuildGuard.cpp */; };
+		A4448FAF258BC8567F12EAB4 /* set_key.c in Sources */ = {isa = PBXBuildFile; fileRef = 053A4E2BA1CB50D14CED96BA /* set_key.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A54118E66AA68C4E149AB467 /* ieee80211_pae_output.c in Sources */ = {isa = PBXBuildFile; fileRef = 53EE121C18ACC6B96B539763 /* ieee80211_pae_output.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A5E74A1A3EBC3222A4596A82 /* ieee80211_amrr.c in Sources */ = {isa = PBXBuildFile; fileRef = 4CCF01DC18F952DDD713307D /* ieee80211_amrr.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A914AFAA66C678A092FC6B3F /* sha1.c in Sources */ = {isa = PBXBuildFile; fileRef = 8D297A64DE946E139F2E4056 /* sha1.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		A915181BA85AC4CF36624DA0 /* ItlIwn.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 56BB3ECA262BCC721166020F /* ItlIwn.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		AC778AE785B755590D0EFB4E /* ieee80211_mira.c in Sources */ = {isa = PBXBuildFile; fileRef = 4E081D51A4A3064D10C52B12 /* ieee80211_mira.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		AD0C0FD2981358901DEF6989 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 148696A77AE28A08448A08A6 /* Cocoa.framework */; };
+		AD4E7C753FACEDB326312B04 /* ieee80211_rssadapt.c in Sources */ = {isa = PBXBuildFile; fileRef = 2C48DC831E0F04A6E0ED3CA1 /* ieee80211_rssadapt.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		AF74BB10FA84CC210FD12DF3 /* hw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2AC41EA4F10561E6587821B1 /* hw.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B11842BFE71391D9B1D1BBD3 /* ieee80211_input.c in Sources */ = {isa = PBXBuildFile; fileRef = 5F418C244AECA1BBC0BDF5C3 /* ieee80211_input.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B11C15CB699BB4CBAF8446EF /* zutil.c in Sources */ = {isa = PBXBuildFile; fileRef = DAEB2221BD4D4CD0BE78EC4C /* zutil.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B292158475A46B8690513719 /* ieee80211_crypto_bip.c in Sources */ = {isa = PBXBuildFile; fileRef = 0716C6D6853CB76637D09C7B /* ieee80211_crypto_bip.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B32E4A0EFE137BE247D88C87 /* _mbuf.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0078D7EFC8B2E0EA245BE87C /* _mbuf.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B357E30FF479696BDE69D174 /* ieee80211_crypto_bip.c in Sources */ = {isa = PBXBuildFile; fileRef = 0716C6D6853CB76637D09C7B /* ieee80211_crypto_bip.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B39AFD68318B6723A9582813 /* hw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2AC41EA4F10561E6587821B1 /* hw.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B3BE157AFC87CE17F23F496F /* phy.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BD6D0F3B6BC37DD28B93DDC4 /* phy.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B3E10736C1732A2CD526E6AD /* gmac.c in Sources */ = {isa = PBXBuildFile; fileRef = B39CFE08C5CC4A187B3AF70A /* gmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B6AA6C76565E9BCAE35E641E /* blf.c in Sources */ = {isa = PBXBuildFile; fileRef = A4519920B02E7DD4163F663B /* blf.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B7AFD80F8C7431EFCD34D336 /* i31.c in Sources */ = {isa = PBXBuildFile; fileRef = 08756E2CD530D368D12D586F /* i31.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B9CCFE0943267C12F3F790B2 /* cast.c in Sources */ = {isa = PBXBuildFile; fileRef = 46944F0AB99DC814E92E706B /* cast.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		B9D6F732B0C5B288BD903C80 /* ecb_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = AE835BB83A5E1B7657B7CDC6 /* ecb_enc.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BA677E378D9E2BD7FB3B0A51 /* phy.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BD6D0F3B6BC37DD28B93DDC4 /* phy.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BB4C2B59F1AFB681E36A883A /* _task.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 85721A488E2423B1CC029406 /* _task.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BB647D77A05A0E11F2DA0279 /* cast.c in Sources */ = {isa = PBXBuildFile; fileRef = 46944F0AB99DC814E92E706B /* cast.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BB66BF1EC5284CAA7A520D5D /* ec_p256_m31.c in Sources */ = {isa = PBXBuildFile; fileRef = DC804880C6A340FBCDC1298C /* ec_p256_m31.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BB916A822D24C7E59D518540 /* mac80211.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 10BCCF535A785B4D4B59E9FD /* mac80211.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BCA20E29D3E1F148C5061C5F /* ieee80211_node.c in Sources */ = {isa = PBXBuildFile; fileRef = 5CD78F4BD47584A01D66FC97 /* ieee80211_node.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BECEE24AED8A8F35B399685C /* ieee80211_ra.c in Sources */ = {isa = PBXBuildFile; fileRef = 1181937167B381D2196EB432 /* ieee80211_ra.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BEEDD24E62B827334B9E7C95 /* _mbuf.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0078D7EFC8B2E0EA245BE87C /* _mbuf.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		BF801004116DFFF8818378C5 /* ieee80211_pae_input.c in Sources */ = {isa = PBXBuildFile; fileRef = CF1928AE856F498A2F7CA61C /* ieee80211_pae_input.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C03ACFF9813315BB9B8D75B4 /* ieee80211_amrr.c in Sources */ = {isa = PBXBuildFile; fileRef = 4CCF01DC18F952DDD713307D /* ieee80211_amrr.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C0C7B0F56FB04AE6057E1840 /* ieee80211_crypto_wep.c in Sources */ = {isa = PBXBuildFile; fileRef = E87CDCD53AD26122865092A4 /* ieee80211_crypto_wep.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C11DAE1EE909E78270851684 /* ctxt.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 496527E829138ED39135AFAB /* ctxt.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C1CD79FDC431FD11AE1D45D6 /* ieee80211_mira.c in Sources */ = {isa = PBXBuildFile; fileRef = 4E081D51A4A3064D10C52B12 /* ieee80211_mira.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C2EE7F8F101E27CE53329BE2 /* sha2.c in Sources */ = {isa = PBXBuildFile; fileRef = C1636224D5C9B93DBAB3B082 /* sha2.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C2FEEA4086F2FC496CD76C05 /* ctxt.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 496527E829138ED39135AFAB /* ctxt.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C33578D1251135B7675BDEC1 /* mac80211.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 10BCCF535A785B4D4B59E9FD /* mac80211.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C37C115C554B81E0246FAA0B /* ieee80211_ioctl.c in Sources */ = {isa = PBXBuildFile; fileRef = C85D1AC7CD8F2C1CDE31259B /* ieee80211_ioctl.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C47FC178E91331D60668F5E9 /* scan.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 49C51E6DB5DCB78B1F072A58 /* scan.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C57C971A8E4F168423BD3056 /* ieee80211_regdomain.c in Sources */ = {isa = PBXBuildFile; fileRef = 71C38CE7AB65DBEF7E4ADFB8 /* ieee80211_regdomain.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C5CEF4B38C9176CDEACF10DB /* hmac.c in Sources */ = {isa = PBXBuildFile; fileRef = 3A9EA142D3BF2ABA0AECCFE4 /* hmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		C8FE357F1FF67A53DC7DF34C /* cast.c in Sources */ = {isa = PBXBuildFile; fileRef = 46944F0AB99DC814E92E706B /* cast.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		CA1C313B45052F542EFDAD39 /* scan.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 49C51E6DB5DCB78B1F072A58 /* scan.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		CB2A5D6967B3E8ED935ED0FC /* ItlHalService.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 837A71D96204AC74C1A3F1A3 /* ItlHalService.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		CB41682F66BEA4F49D7B984C /* rmd160.c in Sources */ = {isa = PBXBuildFile; fileRef = B61E888094950A323DD82591 /* rmd160.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		CCEA2AA79DCABFBCC8BBA22A /* sha2.c in Sources */ = {isa = PBXBuildFile; fileRef = C1636224D5C9B93DBAB3B082 /* sha2.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		CE114F0470E47E723CF5F110 /* _ifq.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6EF945D25F9F81ABAAC1C3D6 /* _ifq.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		D26DE22A18BE2ED7639E41E6 /* cmac.c in Sources */ = {isa = PBXBuildFile; fileRef = D48D938BE0BA14B91FC44162 /* cmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		D293401D1151D1BB0C696208 /* sha1.c in Sources */ = {isa = PBXBuildFile; fileRef = 8D297A64DE946E139F2E4056 /* sha1.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		D561360848574D70A51CD778 /* md5.c in Sources */ = {isa = PBXBuildFile; fileRef = 93B481FAE3BE96EBA0A92B82 /* md5.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		D7BE050AC934F82D7AA15897 /* AirportItlwmSkywalkInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 56E6FBEC4B0AF563060120A6 /* AirportItlwmSkywalkInterface.cpp */; };
+		D87177F1D3FB2B971A15252F /* idgen.c in Sources */ = {isa = PBXBuildFile; fileRef = 0B59400D9ECADAD2F3461C8C /* idgen.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		D8D70E152655006E618A24C6 /* CTimeout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 39AF2C5B596837D500A7E435 /* CTimeout.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DAD60023099989D16636483E /* key_wrap.c in Sources */ = {isa = PBXBuildFile; fileRef = 30A159FFBF6DBC7669C196A1 /* key_wrap.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DC4B667C96415EE4D6349FF1 /* ec_p256_m31.c in Sources */ = {isa = PBXBuildFile; fileRef = DC804880C6A340FBCDC1298C /* ec_p256_m31.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DCE607333F5B6C0288C55493 /* ItlIwx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 030A6EA2DB422A0581F1CF24 /* ItlIwx.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DD2DA4AC8C2B4DE96B007BDF /* CTimeout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 39AF2C5B596837D500A7E435 /* CTimeout.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DDFB2388150D141E9A14A909 /* ieee80211_pae_input.c in Sources */ = {isa = PBXBuildFile; fileRef = CF1928AE856F498A2F7CA61C /* ieee80211_pae_input.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DE18A7B4BCB0853D9952DFA9 /* chachapoly.c in Sources */ = {isa = PBXBuildFile; fileRef = 91994167937DAF260E52C3AB /* chachapoly.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		DE851426D5D9D4A6E106A135 /* rs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 800AA12D974CB08A8F5C7317 /* rs.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E000F30BF4D74BAE9CC5F4A4 /* michael.c in Sources */ = {isa = PBXBuildFile; fileRef = EC7C0F708559BB9DE0DE962B /* michael.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E11880A4EC5E5873621D4469 /* ieee80211_crypto_wep.c in Sources */ = {isa = PBXBuildFile; fileRef = E87CDCD53AD26122865092A4 /* ieee80211_crypto_wep.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E1D85463C03B8AE62856C0AA /* ieee80211_crypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 33B9C841E530A9050648CCF7 /* ieee80211_crypto.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E3C04D919B6B3BA37C360F55 /* ieee80211_crypto_tkip.c in Sources */ = {isa = PBXBuildFile; fileRef = 71BFA1948F7646595C6A60FC /* ieee80211_crypto_tkip.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E52B9D97266B32BA22EAC52F /* chachapoly.c in Sources */ = {isa = PBXBuildFile; fileRef = 91994167937DAF260E52C3AB /* chachapoly.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E5A38A666A0607D8563A22EB /* led.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D96AD226F8C2784EC2E5ECE5 /* led.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E827B11FDE7F633CB478C620 /* ItlIwn.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 56BB3ECA262BCC721166020F /* ItlIwn.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E85B3E834D2EAC7434839352 /* rijndael.c in Sources */ = {isa = PBXBuildFile; fileRef = 3526D629BF09F6D48809523B /* rijndael.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		E90E2703BCC2DC6B2C5739E5 /* AWDLBuildGuard.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8C793E73B4838D1C5CAD9C0D /* AWDLBuildGuard.cpp */; };
+		EA0EE52C6F818C79439BBF8B /* compat.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7E8A3253598F62980C81C96D /* compat.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		EB54320C83C7914F54DEFF97 /* i31.c in Sources */ = {isa = PBXBuildFile; fileRef = 08756E2CD530D368D12D586F /* i31.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		EC0FDF6FACF09E93B4C08C3E /* ieee80211_output.c in Sources */ = {isa = PBXBuildFile; fileRef = 8B0D018FF30757E3001AF827 /* ieee80211_output.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		ED320847BE0518ACD32DEDD0 /* FwBinary.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7675BE0C8A561D2C12C7FC44 /* FwBinary.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		ED8EC1ACD7FBE3E33BD6C1A2 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 148696A77AE28A08448A08A6 /* Cocoa.framework */; };
+		EDA79FF9345003CFD5B51103 /* ieee80211_crypto_tkip.c in Sources */ = {isa = PBXBuildFile; fileRef = 71BFA1948F7646595C6A60FC /* ieee80211_crypto_tkip.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		EE16057292970EC9F2187C97 /* sha1-pbkdf2.c in Sources */ = {isa = PBXBuildFile; fileRef = 2D1D8435F828CA4A1CD1858B /* sha1-pbkdf2.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		EF2F2228E92D0C3E6E1ED468 /* arc4.c in Sources */ = {isa = PBXBuildFile; fileRef = E438155094A16B23AF95C7DA /* arc4.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		EF4DA2B5B0F130463078CB2A /* IOPCIEDeviceWrapper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8DC23DC607F82247D439975E /* IOPCIEDeviceWrapper.cpp */; };
+		F1444CC0561B58A3DB6D9231 /* arp.c in Sources */ = {isa = PBXBuildFile; fileRef = F446BAA4B8F4E617949CFE52 /* arp.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		F1817067F5CCB3011460ED39 /* utils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 02FD52AECCDFB1694ECF328C /* utils.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		F2FC67186EA5E759B612DE5F /* _string.c in Sources */ = {isa = PBXBuildFile; fileRef = 24A9592C7143F243DCB1C413 /* _string.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		F37BA652A29E99F80859689C /* coex.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AA82D5908F1988F28EA0D06 /* coex.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		F8331B99918CD7DB4DA65F16 /* AirportItlwmV2.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AEA3D7E9B8FAF786FEC8A0E4 /* AirportItlwmV2.cpp */; };
+		FC89C77106C8EB2044697A44 /* zutil.c in Sources */ = {isa = PBXBuildFile; fileRef = DAEB2221BD4D4CD0BE78EC4C /* zutil.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		FCB905EA9C8CD7BC480B12CC /* gmac.c in Sources */ = {isa = PBXBuildFile; fileRef = B39CFE08C5CC4A187B3AF70A /* gmac.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+		FEB07756DC8AB75FA88B8DFF /* utils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 02FD52AECCDFB1694ECF328C /* utils.cpp */; settings = {COMPILER_FLAGS = "-w"; }; };
+		FEB1137F3525EBDD057CBBF2 /* key_wrap.c in Sources */ = {isa = PBXBuildFile; fileRef = 30A159FFBF6DBC7669C196A1 /* key_wrap.c */; settings = {COMPILER_FLAGS = "-w"; }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0078D7EFC8B2E0EA245BE87C /* _mbuf.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = _mbuf.cpp; path = itl80211/openbsd/sys/_mbuf.cpp; sourceTree = "<group>"; };
+		00E700F09E6183BE94DBF4CB /* ItlDma.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = ItlDma.cpp; path = itl80211/ItlDma.cpp; sourceTree = "<group>"; };
+		02FD52AECCDFB1694ECF328C /* utils.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = utils.cpp; path = itlwm/hal_iwm/utils.cpp; sourceTree = "<group>"; };
+		030A6EA2DB422A0581F1CF24 /* ItlIwx.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = ItlIwx.cpp; path = itlwm/hal_iwx/ItlIwx.cpp; sourceTree = "<group>"; };
+		053A4E2BA1CB50D14CED96BA /* set_key.c */ = {isa = PBXFileReference; includeInIndex = 1; name = set_key.c; path = itl80211/openbsd/crypto/set_key.c; sourceTree = "<group>"; };
+		0716C6D6853CB76637D09C7B /* ieee80211_crypto_bip.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_crypto_bip.c; path = itl80211/openbsd/net80211/ieee80211_crypto_bip.c; sourceTree = "<group>"; };
+		08756E2CD530D368D12D586F /* i31.c */ = {isa = PBXFileReference; includeInIndex = 1; name = i31.c; path = itl80211/openbsd/crypto/i31.c; sourceTree = "<group>"; };
+		08FE3D5068FB318C82D90B66 /* ieee80211.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211.c; path = itl80211/openbsd/net80211/ieee80211.c; sourceTree = "<group>"; };
+		0B59400D9ECADAD2F3461C8C /* idgen.c */ = {isa = PBXFileReference; includeInIndex = 1; name = idgen.c; path = itl80211/openbsd/crypto/idgen.c; sourceTree = "<group>"; };
+		10BCCF535A785B4D4B59E9FD /* mac80211.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = mac80211.cpp; path = itlwm/hal_iwm/mac80211.cpp; sourceTree = "<group>"; };
+		1181937167B381D2196EB432 /* ieee80211_ra.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_ra.c; path = itl80211/openbsd/net80211/ieee80211_ra.c; sourceTree = "<group>"; };
+		1310393A3E4BE23816F048A0 /* AirportItlwm.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AirportItlwm.kext; sourceTree = BUILT_PRODUCTS_DIR; };
+		148696A77AE28A08448A08A6 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		1BA9450F72EDF37AE06D43C7 /* fw.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = fw.cpp; path = itlwm/hal_iwm/fw.cpp; sourceTree = "<group>"; };
+		24A9592C7143F243DCB1C413 /* _string.c */ = {isa = PBXFileReference; includeInIndex = 1; name = _string.c; path = itl80211/openbsd/net80211/_string.c; sourceTree = "<group>"; };
+		2A1C6A26D52D5CE595A5FB92 /* timeout.c */ = {isa = PBXFileReference; includeInIndex = 1; name = timeout.c; path = itl80211/openbsd/net80211/timeout.c; sourceTree = "<group>"; };
+		2AC41EA4F10561E6587821B1 /* hw.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = hw.cpp; path = itlwm/hal_iwm/hw.cpp; sourceTree = "<group>"; };
+		2C48DC831E0F04A6E0ED3CA1 /* ieee80211_rssadapt.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_rssadapt.c; path = itl80211/openbsd/net80211/ieee80211_rssadapt.c; sourceTree = "<group>"; };
+		2D1D8435F828CA4A1CD1858B /* sha1-pbkdf2.c */ = {isa = PBXFileReference; includeInIndex = 1; name = "sha1-pbkdf2.c"; path = "itl80211/openbsd/crypto/sha1-pbkdf2.c"; sourceTree = "<group>"; };
+		3000BF14F82230EFC6A32985 /* WCL.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = WCL.cpp; path = AirportItlwm/WCL/WCL.cpp; sourceTree = "<group>"; };
+		30A159FFBF6DBC7669C196A1 /* key_wrap.c */ = {isa = PBXFileReference; includeInIndex = 1; name = key_wrap.c; path = itl80211/openbsd/crypto/key_wrap.c; sourceTree = "<group>"; };
+		33B9C841E530A9050648CCF7 /* ieee80211_crypto.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_crypto.c; path = itl80211/openbsd/net80211/ieee80211_crypto.c; sourceTree = "<group>"; };
+		33F621A0DA1357EF41E625E8 /* AirportItlwmEthernetInterface.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = AirportItlwmEthernetInterface.cpp; path = AirportItlwm/AirportItlwmEthernetInterface.cpp; sourceTree = "<group>"; };
+		3526D629BF09F6D48809523B /* rijndael.c */ = {isa = PBXFileReference; includeInIndex = 1; name = rijndael.c; path = itl80211/openbsd/crypto/rijndael.c; sourceTree = "<group>"; };
+		39AF2C5B596837D500A7E435 /* CTimeout.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = CTimeout.cpp; path = itl80211/openbsd/net80211/CTimeout.cpp; sourceTree = "<group>"; };
+		3A9EA142D3BF2ABA0AECCFE4 /* hmac.c */ = {isa = PBXFileReference; includeInIndex = 1; name = hmac.c; path = itl80211/openbsd/crypto/hmac.c; sourceTree = "<group>"; };
+		46944F0AB99DC814E92E706B /* cast.c */ = {isa = PBXFileReference; includeInIndex = 1; name = cast.c; path = itl80211/openbsd/crypto/cast.c; sourceTree = "<group>"; };
+		470082B6413FB91924F9CC0B /* io.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = io.cpp; path = itlwm/hal_iwm/io.cpp; sourceTree = "<group>"; };
+		496527E829138ED39135AFAB /* ctxt.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = ctxt.cpp; path = itlwm/hal_iwm/ctxt.cpp; sourceTree = "<group>"; };
+		49C51E6DB5DCB78B1F072A58 /* scan.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = scan.cpp; path = itlwm/hal_iwm/scan.cpp; sourceTree = "<group>"; };
+		4CCF01DC18F952DDD713307D /* ieee80211_amrr.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_amrr.c; path = itl80211/openbsd/net80211/ieee80211_amrr.c; sourceTree = "<group>"; };
+		4E081D51A4A3064D10C52B12 /* ieee80211_mira.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_mira.c; path = itl80211/openbsd/net80211/ieee80211_mira.c; sourceTree = "<group>"; };
+		53EE121C18ACC6B96B539763 /* ieee80211_pae_output.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_pae_output.c; path = itl80211/openbsd/net80211/ieee80211_pae_output.c; sourceTree = "<group>"; };
+		56BB3ECA262BCC721166020F /* ItlIwn.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = ItlIwn.cpp; path = itlwm/hal_iwn/ItlIwn.cpp; sourceTree = "<group>"; };
+		56E6FBEC4B0AF563060120A6 /* AirportItlwmSkywalkInterface.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = AirportItlwmSkywalkInterface.cpp; path = AirportItlwm/AirportItlwmSkywalkInterface.cpp; sourceTree = "<group>"; };
+		5A6D4DA2052495D5C93E52F1 /* ItlIwm.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = ItlIwm.cpp; path = itlwm/hal_iwm/ItlIwm.cpp; sourceTree = "<group>"; };
+		5CD78F4BD47584A01D66FC97 /* ieee80211_node.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_node.c; path = itl80211/openbsd/net80211/ieee80211_node.c; sourceTree = "<group>"; };
+		5F418C244AECA1BBC0BDF5C3 /* ieee80211_input.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_input.c; path = itl80211/openbsd/net80211/ieee80211_input.c; sourceTree = "<group>"; };
+		6AA82D5908F1988F28EA0D06 /* coex.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = coex.cpp; path = itlwm/hal_iwm/coex.cpp; sourceTree = "<group>"; };
+		6EBC8C0E1C7D9E7798AE960F /* AirportItlwm.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AirportItlwm.kext; sourceTree = BUILT_PRODUCTS_DIR; };
+		6EF945D25F9F81ABAAC1C3D6 /* _ifq.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = _ifq.cpp; path = itl80211/openbsd/sys/_ifq.cpp; sourceTree = "<group>"; };
+		71BFA1948F7646595C6A60FC /* ieee80211_crypto_tkip.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_crypto_tkip.c; path = itl80211/openbsd/net80211/ieee80211_crypto_tkip.c; sourceTree = "<group>"; };
+		71C38CE7AB65DBEF7E4ADFB8 /* ieee80211_regdomain.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_regdomain.c; path = itl80211/openbsd/net80211/ieee80211_regdomain.c; sourceTree = "<group>"; };
+		7675BE0C8A561D2C12C7FC44 /* FwBinary.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = FwBinary.cpp; path = include/FwBinary.cpp; sourceTree = "<group>"; };
+		7E8A3253598F62980C81C96D /* compat.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = compat.cpp; path = itl80211/compat.cpp; sourceTree = "<group>"; };
+		800AA12D974CB08A8F5C7317 /* rs.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = rs.cpp; path = itlwm/hal_iwm/rs.cpp; sourceTree = "<group>"; };
+		837A71D96204AC74C1A3F1A3 /* ItlHalService.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = ItlHalService.cpp; path = include/HAL/ItlHalService.cpp; sourceTree = "<group>"; };
+		85721A488E2423B1CC029406 /* _task.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = _task.cpp; path = itl80211/openbsd/sys/_task.cpp; sourceTree = "<group>"; };
+		8B0D018FF30757E3001AF827 /* ieee80211_output.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_output.c; path = itl80211/openbsd/net80211/ieee80211_output.c; sourceTree = "<group>"; };
+		8C793E73B4838D1C5CAD9C0D /* AWDLBuildGuard.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = AWDLBuildGuard.cpp; path = AirportItlwm/AWDLBuildGuard.cpp; sourceTree = "<group>"; };
+		8CE25313F55E201BBF92E4E7 /* nvm.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = nvm.cpp; path = itlwm/hal_iwm/nvm.cpp; sourceTree = "<group>"; };
+		8D297A64DE946E139F2E4056 /* sha1.c */ = {isa = PBXFileReference; includeInIndex = 1; name = sha1.c; path = itl80211/openbsd/crypto/sha1.c; sourceTree = "<group>"; };
+		8DC23DC607F82247D439975E /* IOPCIEDeviceWrapper.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = IOPCIEDeviceWrapper.cpp; path = AirportItlwm/IOPCIEDeviceWrapper.cpp; sourceTree = "<group>"; };
+		91994167937DAF260E52C3AB /* chachapoly.c */ = {isa = PBXFileReference; includeInIndex = 1; name = chachapoly.c; path = itl80211/openbsd/crypto/chachapoly.c; sourceTree = "<group>"; };
+		92891FAA6AA7B8AFF4036F37 /* ecb3_enc.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ecb3_enc.c; path = itl80211/openbsd/crypto/ecb3_enc.c; sourceTree = "<group>"; };
+		93B481FAE3BE96EBA0A92B82 /* md5.c */ = {isa = PBXFileReference; includeInIndex = 1; name = md5.c; path = itl80211/openbsd/crypto/md5.c; sourceTree = "<group>"; };
+		A4519920B02E7DD4163F663B /* blf.c */ = {isa = PBXFileReference; includeInIndex = 1; name = blf.c; path = itl80211/openbsd/crypto/blf.c; sourceTree = "<group>"; };
+		AE835BB83A5E1B7657B7CDC6 /* ecb_enc.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ecb_enc.c; path = itl80211/openbsd/crypto/ecb_enc.c; sourceTree = "<group>"; };
+		AEA3D7E9B8FAF786FEC8A0E4 /* AirportItlwmV2.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = AirportItlwmV2.cpp; path = AirportItlwm/AirportItlwmV2.cpp; sourceTree = "<group>"; };
+		B39CFE08C5CC4A187B3AF70A /* gmac.c */ = {isa = PBXFileReference; includeInIndex = 1; name = gmac.c; path = itl80211/openbsd/crypto/gmac.c; sourceTree = "<group>"; };
+		B61E888094950A323DD82591 /* rmd160.c */ = {isa = PBXFileReference; includeInIndex = 1; name = rmd160.c; path = itl80211/openbsd/crypto/rmd160.c; sourceTree = "<group>"; };
+		B8579F83A84C5D74D2F3428C /* tx.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = tx.cpp; path = itlwm/hal_iwm/tx.cpp; sourceTree = "<group>"; };
+		B9011CF4F61A42858ED85C16 /* AirportItlwm.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AirportItlwm.kext; sourceTree = BUILT_PRODUCTS_DIR; };
+		BD6D0F3B6BC37DD28B93DDC4 /* phy.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = phy.cpp; path = itlwm/hal_iwm/phy.cpp; sourceTree = "<group>"; };
+		C1636224D5C9B93DBAB3B082 /* sha2.c */ = {isa = PBXFileReference; includeInIndex = 1; name = sha2.c; path = itl80211/openbsd/crypto/sha2.c; sourceTree = "<group>"; };
+		C81CE5E8A92F5D285C91C64D /* poly1305.c */ = {isa = PBXFileReference; includeInIndex = 1; name = poly1305.c; path = itl80211/openbsd/crypto/poly1305.c; sourceTree = "<group>"; };
+		C85D1AC7CD8F2C1CDE31259B /* ieee80211_ioctl.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_ioctl.c; path = itl80211/openbsd/net80211/ieee80211_ioctl.c; sourceTree = "<group>"; };
+		CC7659BEC8CD0E1718A809EC /* ieee80211_crypto_ccmp.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_crypto_ccmp.c; path = itl80211/openbsd/net80211/ieee80211_crypto_ccmp.c; sourceTree = "<group>"; };
+		CF1928AE856F498A2F7CA61C /* ieee80211_pae_input.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_pae_input.c; path = itl80211/openbsd/net80211/ieee80211_pae_input.c; sourceTree = "<group>"; };
+		D48D938BE0BA14B91FC44162 /* cmac.c */ = {isa = PBXFileReference; includeInIndex = 1; name = cmac.c; path = itl80211/openbsd/crypto/cmac.c; sourceTree = "<group>"; };
+		D96AD226F8C2784EC2E5ECE5 /* led.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = led.cpp; path = itlwm/hal_iwm/led.cpp; sourceTree = "<group>"; };
+		DAEB2221BD4D4CD0BE78EC4C /* zutil.c */ = {isa = PBXFileReference; includeInIndex = 1; name = zutil.c; path = itl80211/zutil.c; sourceTree = "<group>"; };
+		DBE8363739287711D66E4F9B /* aes.c */ = {isa = PBXFileReference; includeInIndex = 1; name = aes.c; path = itl80211/openbsd/crypto/aes.c; sourceTree = "<group>"; };
+		DC804880C6A340FBCDC1298C /* ec_p256_m31.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ec_p256_m31.c; path = itl80211/openbsd/crypto/ec_p256_m31.c; sourceTree = "<group>"; };
+		E438155094A16B23AF95C7DA /* arc4.c */ = {isa = PBXFileReference; includeInIndex = 1; name = arc4.c; path = itl80211/openbsd/crypto/arc4.c; sourceTree = "<group>"; };
+		E87CDCD53AD26122865092A4 /* ieee80211_crypto_wep.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_crypto_wep.c; path = itl80211/openbsd/net80211/ieee80211_crypto_wep.c; sourceTree = "<group>"; };
+		EC7C0F708559BB9DE0DE962B /* michael.c */ = {isa = PBXFileReference; includeInIndex = 1; name = michael.c; path = itl80211/openbsd/crypto/michael.c; sourceTree = "<group>"; };
+		EFCD7A9ED296D37A942D470F /* ieee80211_proto.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_proto.c; path = itl80211/openbsd/net80211/ieee80211_proto.c; sourceTree = "<group>"; };
+		F440F48B8F451AABBC7B33DB /* rx.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = rx.cpp; path = itlwm/hal_iwm/rx.cpp; sourceTree = "<group>"; };
+		F446BAA4B8F4E617949CFE52 /* arp.c */ = {isa = PBXFileReference; includeInIndex = 1; name = arp.c; path = itl80211/openbsd/sys/arp.c; sourceTree = "<group>"; };
+		F4A8586F0B5481514AE4F6EB /* ieee80211_sae.c */ = {isa = PBXFileReference; includeInIndex = 1; name = ieee80211_sae.c; path = itl80211/openbsd/net80211/ieee80211_sae.c; sourceTree = "<group>"; };
+		F56DF9FDBF3B38CA6AB47BA6 /* power.cpp */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.cpp; name = power.cpp; path = itlwm/hal_iwm/power.cpp; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		06F43BC8C81F5E0E563F95FE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD0C0FD2981358901DEF6989 /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18DDA961BA6E9EE0778BA188 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				83BFE5892BD80CD305D73352 /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E78BAB4724E72C5EB197683B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ED8EC1ACD7FBE3E33BD6C1A2 /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4375206690FA8402BF428B7D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1310393A3E4BE23816F048A0 /* AirportItlwm.kext */,
+				B9011CF4F61A42858ED85C16 /* AirportItlwm.kext */,
+				6EBC8C0E1C7D9E7798AE960F /* AirportItlwm.kext */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		72CB60416E7252B51AB90AB9 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				148696A77AE28A08448A08A6 /* Cocoa.framework */,
+			);
+			name = "OS X";
+			sourceTree = "<group>";
+		};
+		9EAEDCBDA00DF6DCBBC301A7 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				72CB60416E7252B51AB90AB9 /* OS X */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		CDB725A202E69E82024F3706 = {
+			isa = PBXGroup;
+			children = (
+				4375206690FA8402BF428B7D /* Products */,
+				9EAEDCBDA00DF6DCBBC301A7 /* Frameworks */,
+				00E700F09E6183BE94DBF4CB /* ItlDma.cpp */,
+				800AA12D974CB08A8F5C7317 /* rs.cpp */,
+				0078D7EFC8B2E0EA245BE87C /* _mbuf.cpp */,
+				1181937167B381D2196EB432 /* ieee80211_ra.c */,
+				85721A488E2423B1CC029406 /* _task.cpp */,
+				7675BE0C8A561D2C12C7FC44 /* FwBinary.cpp */,
+				EFCD7A9ED296D37A942D470F /* ieee80211_proto.c */,
+				24A9592C7143F243DCB1C413 /* _string.c */,
+				C85D1AC7CD8F2C1CDE31259B /* ieee80211_ioctl.c */,
+				08FE3D5068FB318C82D90B66 /* ieee80211.c */,
+				2C48DC831E0F04A6E0ED3CA1 /* ieee80211_rssadapt.c */,
+				5F418C244AECA1BBC0BDF5C3 /* ieee80211_input.c */,
+				2A1C6A26D52D5CE595A5FB92 /* timeout.c */,
+				4E081D51A4A3064D10C52B12 /* ieee80211_mira.c */,
+				0716C6D6853CB76637D09C7B /* ieee80211_crypto_bip.c */,
+				71BFA1948F7646595C6A60FC /* ieee80211_crypto_tkip.c */,
+				CC7659BEC8CD0E1718A809EC /* ieee80211_crypto_ccmp.c */,
+				E87CDCD53AD26122865092A4 /* ieee80211_crypto_wep.c */,
+				CF1928AE856F498A2F7CA61C /* ieee80211_pae_input.c */,
+				4CCF01DC18F952DDD713307D /* ieee80211_amrr.c */,
+				8B0D018FF30757E3001AF827 /* ieee80211_output.c */,
+				33B9C841E530A9050648CCF7 /* ieee80211_crypto.c */,
+				39AF2C5B596837D500A7E435 /* CTimeout.cpp */,
+				71C38CE7AB65DBEF7E4ADFB8 /* ieee80211_regdomain.c */,
+				5CD78F4BD47584A01D66FC97 /* ieee80211_node.c */,
+				53EE121C18ACC6B96B539763 /* ieee80211_pae_output.c */,
+				2D1D8435F828CA4A1CD1858B /* sha1-pbkdf2.c */,
+				DBE8363739287711D66E4F9B /* aes.c */,
+				3A9EA142D3BF2ABA0AECCFE4 /* hmac.c */,
+				C1636224D5C9B93DBAB3B082 /* sha2.c */,
+				3526D629BF09F6D48809523B /* rijndael.c */,
+				92891FAA6AA7B8AFF4036F37 /* ecb3_enc.c */,
+				053A4E2BA1CB50D14CED96BA /* set_key.c */,
+				46944F0AB99DC814E92E706B /* cast.c */,
+				EC7C0F708559BB9DE0DE962B /* michael.c */,
+				F446BAA4B8F4E617949CFE52 /* arp.c */,
+				8D297A64DE946E139F2E4056 /* sha1.c */,
+				D48D938BE0BA14B91FC44162 /* cmac.c */,
+				AE835BB83A5E1B7657B7CDC6 /* ecb_enc.c */,
+				91994167937DAF260E52C3AB /* chachapoly.c */,
+				AEA3D7E9B8FAF786FEC8A0E4 /* AirportItlwmV2.cpp */,
+				93B481FAE3BE96EBA0A92B82 /* md5.c */,
+				E438155094A16B23AF95C7DA /* arc4.c */,
+				33F621A0DA1357EF41E625E8 /* AirportItlwmEthernetInterface.cpp */,
+				56E6FBEC4B0AF563060120A6 /* AirportItlwmSkywalkInterface.cpp */,
+				3000BF14F82230EFC6A32985 /* WCL.cpp */,
+				A4519920B02E7DD4163F663B /* blf.c */,
+				6EF945D25F9F81ABAAC1C3D6 /* _ifq.cpp */,
+				C81CE5E8A92F5D285C91C64D /* poly1305.c */,
+				30A159FFBF6DBC7669C196A1 /* key_wrap.c */,
+				B39CFE08C5CC4A187B3AF70A /* gmac.c */,
+				B61E888094950A323DD82591 /* rmd160.c */,
+				0B59400D9ECADAD2F3461C8C /* idgen.c */,
+				7E8A3253598F62980C81C96D /* compat.cpp */,
+				DAEB2221BD4D4CD0BE78EC4C /* zutil.c */,
+				837A71D96204AC74C1A3F1A3 /* ItlHalService.cpp */,
+				030A6EA2DB422A0581F1CF24 /* ItlIwx.cpp */,
+				02FD52AECCDFB1694ECF328C /* utils.cpp */,
+				1BA9450F72EDF37AE06D43C7 /* fw.cpp */,
+				470082B6413FB91924F9CC0B /* io.cpp */,
+				F440F48B8F451AABBC7B33DB /* rx.cpp */,
+				6AA82D5908F1988F28EA0D06 /* coex.cpp */,
+				B8579F83A84C5D74D2F3428C /* tx.cpp */,
+				2AC41EA4F10561E6587821B1 /* hw.cpp */,
+				56BB3ECA262BCC721166020F /* ItlIwn.cpp */,
+				BD6D0F3B6BC37DD28B93DDC4 /* phy.cpp */,
+				10BCCF535A785B4D4B59E9FD /* mac80211.cpp */,
+				8CE25313F55E201BBF92E4E7 /* nvm.cpp */,
+				496527E829138ED39135AFAB /* ctxt.cpp */,
+				D96AD226F8C2784EC2E5ECE5 /* led.cpp */,
+				F56DF9FDBF3B38CA6AB47BA6 /* power.cpp */,
+				49C51E6DB5DCB78B1F072A58 /* scan.cpp */,
+				8DC23DC607F82247D439975E /* IOPCIEDeviceWrapper.cpp */,
+				5A6D4DA2052495D5C93E52F1 /* ItlIwm.cpp */,
+				8C793E73B4838D1C5CAD9C0D /* AWDLBuildGuard.cpp */,
+				08756E2CD530D368D12D586F /* i31.c */,
+				DC804880C6A340FBCDC1298C /* ec_p256_m31.c */,
+				F4A8586F0B5481514AE4F6EB /* ieee80211_sae.c */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1D5FC48F87F68C09EA048022 /* AirportItlwm-Tahoe */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 24280A927B3D77B3273D6B2C /* Build configuration list for PBXNativeTarget "AirportItlwm-Tahoe" */;
+			buildPhases = (
+				2DFB89E19F8251840B5E0D16 /* Sources */,
+				E78BAB4724E72C5EB197683B /* Frameworks */,
+				D2909582B56DFA38D3891B63 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "AirportItlwm-Tahoe";
+			productName = "AirportItlwm-Tahoe";
+			productReference = 1310393A3E4BE23816F048A0 /* AirportItlwm.kext */;
+			productType = "com.apple.product-type.kernel-extension";
+		};
+		31BC893126B72B97A3F17C76 /* AirportItlwm-Sonoma */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 03A8A08B62A385A879FA5A17 /* Build configuration list for PBXNativeTarget "AirportItlwm-Sonoma" */;
+			buildPhases = (
+				8EC4765300DFD1B12937656E /* Sources */,
+				06F43BC8C81F5E0E563F95FE /* Frameworks */,
+				AD218B25E827AEB18BB2F5D1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "AirportItlwm-Sonoma";
+			productName = "AirportItlwm-Sonoma";
+			productReference = 6EBC8C0E1C7D9E7798AE960F /* AirportItlwm.kext */;
+			productType = "com.apple.product-type.kernel-extension";
+		};
+		A88530C9D776641910F749B0 /* AirportItlwm-Sequoia */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 99840FEBC1C3D238C5F147CD /* Build configuration list for PBXNativeTarget "AirportItlwm-Sequoia" */;
+			buildPhases = (
+				F93833C1E59709BF1E9A6C00 /* Sources */,
+				18DDA961BA6E9EE0778BA188 /* Frameworks */,
+				F2521F223CCE604BF9890350 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "AirportItlwm-Sequoia";
+			productName = "AirportItlwm-Sequoia";
+			productReference = B9011CF4F61A42858ED85C16 /* AirportItlwm.kext */;
+			productType = "com.apple.product-type.kernel-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AACCF7FB534C4DB94863ADF4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 2650;
+				ORGANIZATIONNAME = AirportItlwm;
+			};
+			buildConfigurationList = 0153884CDB26C87261EE2FA3 /* Build configuration list for PBXProject "AirportItlwm" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = CDB725A202E69E82024F3706;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 100;
+			productRefGroup = 4375206690FA8402BF428B7D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1D5FC48F87F68C09EA048022 /* AirportItlwm-Tahoe */,
+				A88530C9D776641910F749B0 /* AirportItlwm-Sequoia */,
+				31BC893126B72B97A3F17C76 /* AirportItlwm-Sonoma */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AD218B25E827AEB18BB2F5D1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D2909582B56DFA38D3891B63 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F2521F223CCE604BF9890350 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2DFB89E19F8251840B5E0D16 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2231DDD3952D1BAC4C7ECFA9 /* ItlDma.cpp in Sources */,
+				45A0974D05D0225A75609997 /* rs.cpp in Sources */,
+				2C4876A6B8FA04170E390AB6 /* _mbuf.cpp in Sources */,
+				0110707583FF308E151C8839 /* ieee80211_ra.c in Sources */,
+				BB4C2B59F1AFB681E36A883A /* _task.cpp in Sources */,
+				ED320847BE0518ACD32DEDD0 /* FwBinary.cpp in Sources */,
+				7CB595F2C58F2F705287062B /* ieee80211_proto.c in Sources */,
+				9A88F4C3CEE8071A3A0561E1 /* _string.c in Sources */,
+				C37C115C554B81E0246FAA0B /* ieee80211_ioctl.c in Sources */,
+				81233C64A37AC4F795C830B9 /* ieee80211.c in Sources */,
+				0290436FDE49EF65F2B025AA /* ieee80211_rssadapt.c in Sources */,
+				1A187C722830D22F0BA2133B /* ieee80211_input.c in Sources */,
+				73DDEBF0A5633C2746B77CDF /* timeout.c in Sources */,
+				AC778AE785B755590D0EFB4E /* ieee80211_mira.c in Sources */,
+				B292158475A46B8690513719 /* ieee80211_crypto_bip.c in Sources */,
+				EDA79FF9345003CFD5B51103 /* ieee80211_crypto_tkip.c in Sources */,
+				7B794A9AA4DDAC03F44E9F6E /* ieee80211_crypto_ccmp.c in Sources */,
+				5FABFAC2CB8C8501AE9F0CE7 /* ieee80211_crypto_wep.c in Sources */,
+				BF801004116DFFF8818378C5 /* ieee80211_pae_input.c in Sources */,
+				C03ACFF9813315BB9B8D75B4 /* ieee80211_amrr.c in Sources */,
+				9DE7B9D77D1261C67EADCDA8 /* ieee80211_output.c in Sources */,
+				E1D85463C03B8AE62856C0AA /* ieee80211_crypto.c in Sources */,
+				DD2DA4AC8C2B4DE96B007BDF /* CTimeout.cpp in Sources */,
+				C57C971A8E4F168423BD3056 /* ieee80211_regdomain.c in Sources */,
+				BCA20E29D3E1F148C5061C5F /* ieee80211_node.c in Sources */,
+				A54118E66AA68C4E149AB467 /* ieee80211_pae_output.c in Sources */,
+				EE16057292970EC9F2187C97 /* sha1-pbkdf2.c in Sources */,
+				1EE6F95E6A0F2F575346EC28 /* aes.c in Sources */,
+				C5CEF4B38C9176CDEACF10DB /* hmac.c in Sources */,
+				6BF517AC90BBDBCE6627575B /* sha2.c in Sources */,
+				E85B3E834D2EAC7434839352 /* rijndael.c in Sources */,
+				8B8B5B8367E48188C22FF447 /* ecb3_enc.c in Sources */,
+				97C9895776BF66383A741709 /* set_key.c in Sources */,
+				BB647D77A05A0E11F2DA0279 /* cast.c in Sources */,
+				E000F30BF4D74BAE9CC5F4A4 /* michael.c in Sources */,
+				73C1946E4AE70940BC858E34 /* arp.c in Sources */,
+				447D57B7365CF7667C573A45 /* sha1.c in Sources */,
+				D26DE22A18BE2ED7639E41E6 /* cmac.c in Sources */,
+				71C3BE8AFDAB78597D92CC3C /* ecb_enc.c in Sources */,
+				E52B9D97266B32BA22EAC52F /* chachapoly.c in Sources */,
+				7DF4AE980B14B27DBEA132D9 /* AirportItlwmV2.cpp in Sources */,
+				D561360848574D70A51CD778 /* md5.c in Sources */,
+				9403BAC4C40F766FA803D680 /* arc4.c in Sources */,
+				6FAD852E4CFC810EFA86D46B /* AirportItlwmEthernetInterface.cpp in Sources */,
+				A301F266D3B2B2CEF5318914 /* AirportItlwmSkywalkInterface.cpp in Sources */,
+				80939D163CC43728D00A558E /* WCL.cpp in Sources */,
+				B6AA6C76565E9BCAE35E641E /* blf.c in Sources */,
+				CE114F0470E47E723CF5F110 /* _ifq.cpp in Sources */,
+				7B1918B9F0EB4B412F0D681F /* poly1305.c in Sources */,
+				FEB1137F3525EBDD057CBBF2 /* key_wrap.c in Sources */,
+				3CDE9442BAAF4F184F734D1E /* gmac.c in Sources */,
+				16054C9336F4FC3474C98F55 /* rmd160.c in Sources */,
+				9471D99AA85633D093B20C7E /* idgen.c in Sources */,
+				262FCF05FF1B835D9CEB4180 /* compat.cpp in Sources */,
+				B11C15CB699BB4CBAF8446EF /* zutil.c in Sources */,
+				0B30472C6BDF3FFFD9CD4925 /* ItlHalService.cpp in Sources */,
+				944F8C8BFD896CA345E53B18 /* ItlIwx.cpp in Sources */,
+				F1817067F5CCB3011460ED39 /* utils.cpp in Sources */,
+				159F1C925674026E768A9CA4 /* fw.cpp in Sources */,
+				357B9289483E90BECEFE3469 /* io.cpp in Sources */,
+				29769173703663191B01AD62 /* rx.cpp in Sources */,
+				9CA04741ED2066FBEA1A285F /* coex.cpp in Sources */,
+				10B1C18A218F72C2CE46295F /* tx.cpp in Sources */,
+				AF74BB10FA84CC210FD12DF3 /* hw.cpp in Sources */,
+				E827B11FDE7F633CB478C620 /* ItlIwn.cpp in Sources */,
+				BA677E378D9E2BD7FB3B0A51 /* phy.cpp in Sources */,
+				503AF65F976C6ECDEC793DA7 /* mac80211.cpp in Sources */,
+				8521276B44A5C4366C9B35BD /* nvm.cpp in Sources */,
+				C2FEEA4086F2FC496CD76C05 /* ctxt.cpp in Sources */,
+				9730DCC3D13B46DA9B66657B /* led.cpp in Sources */,
+				284C6BBB3EC6557F09D81E3E /* power.cpp in Sources */,
+				CA1C313B45052F542EFDAD39 /* scan.cpp in Sources */,
+				98E674F1BCB917C162904F98 /* IOPCIEDeviceWrapper.cpp in Sources */,
+				4B2B96F28AC2928317F5051F /* ItlIwm.cpp in Sources */,
+				A43978064D3E026A5FD207F2 /* AWDLBuildGuard.cpp in Sources */,
+				B7AFD80F8C7431EFCD34D336 /* i31.c in Sources */,
+				70076FFEF6436D0F9D524196 /* ec_p256_m31.c in Sources */,
+				1D899F74606E606085FBA815 /* ieee80211_sae.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8EC4765300DFD1B12937656E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A2D743714F1EE7F10AF4A6A4 /* ItlDma.cpp in Sources */,
+				1E0D1B9A81F21ABE78E7C6BA /* rs.cpp in Sources */,
+				B32E4A0EFE137BE247D88C87 /* _mbuf.cpp in Sources */,
+				45BADAF28FB5B7CB4B796060 /* ieee80211_ra.c in Sources */,
+				A2D364FCF559FA45B25355B3 /* _task.cpp in Sources */,
+				7FE35638F136F77BF3EE235F /* FwBinary.cpp in Sources */,
+				682DF8B3041CAFB21349C1E2 /* ieee80211_proto.c in Sources */,
+				F2FC67186EA5E759B612DE5F /* _string.c in Sources */,
+				678C39D94D9E9099FFEFEA5A /* ieee80211_ioctl.c in Sources */,
+				58E7D77108C9305B06AAEA8F /* ieee80211.c in Sources */,
+				6DB88B52E2C4F10626CE2E33 /* ieee80211_rssadapt.c in Sources */,
+				09CBD9C3BE429F02BBC6849C /* ieee80211_input.c in Sources */,
+				6FE89AA82438A98E41C2F5B4 /* timeout.c in Sources */,
+				C1CD79FDC431FD11AE1D45D6 /* ieee80211_mira.c in Sources */,
+				702ED5B3BED55DC6C9DAAE69 /* ieee80211_crypto_bip.c in Sources */,
+				94A7E800D8CDAFFE9EE520D6 /* ieee80211_crypto_tkip.c in Sources */,
+				2ED3851F58E5732AD85FB60D /* ieee80211_crypto_ccmp.c in Sources */,
+				E11880A4EC5E5873621D4469 /* ieee80211_crypto_wep.c in Sources */,
+				DDFB2388150D141E9A14A909 /* ieee80211_pae_input.c in Sources */,
+				A5E74A1A3EBC3222A4596A82 /* ieee80211_amrr.c in Sources */,
+				7A84DF05640307E2AB40ECB9 /* ieee80211_output.c in Sources */,
+				9AA3443DE95BB4B19EBA8106 /* ieee80211_crypto.c in Sources */,
+				1271B3A3717312FEB4AB9E08 /* CTimeout.cpp in Sources */,
+				98F75AF7D784B4107AE3E161 /* ieee80211_regdomain.c in Sources */,
+				28C67777715E2DB906091A74 /* ieee80211_node.c in Sources */,
+				8E5EB88D0F410D9FC85AB15F /* ieee80211_pae_output.c in Sources */,
+				07CE57415B7FED4B85246BE9 /* sha1-pbkdf2.c in Sources */,
+				4AEE4778360BAC92D15C1A27 /* aes.c in Sources */,
+				5FFDAADE35444C741574B332 /* hmac.c in Sources */,
+				C2EE7F8F101E27CE53329BE2 /* sha2.c in Sources */,
+				280534B4189584F2FA0FF563 /* rijndael.c in Sources */,
+				33CD74985657E6B3AE52D9E1 /* ecb3_enc.c in Sources */,
+				14432794CC42C2938453C967 /* set_key.c in Sources */,
+				B9CCFE0943267C12F3F790B2 /* cast.c in Sources */,
+				23096224E88E2B59FF19B55B /* michael.c in Sources */,
+				873F2EA61757DD2FD21BC5EC /* arp.c in Sources */,
+				A914AFAA66C678A092FC6B3F /* sha1.c in Sources */,
+				106CBB23975E0131B453BF06 /* cmac.c in Sources */,
+				7801F8E14EE90E314A6547D3 /* ecb_enc.c in Sources */,
+				DE18A7B4BCB0853D9952DFA9 /* chachapoly.c in Sources */,
+				33316E9DFCA73916CF99710C /* AirportItlwmV2.cpp in Sources */,
+				9B2089426B371BC8AB368BD1 /* md5.c in Sources */,
+				058D78A09537AFD0AB156832 /* arc4.c in Sources */,
+				7B01F38D66CC4D238B442AB6 /* AirportItlwmEthernetInterface.cpp in Sources */,
+				D7BE050AC934F82D7AA15897 /* AirportItlwmSkywalkInterface.cpp in Sources */,
+				34318ABC72B8C5C89AA17279 /* blf.c in Sources */,
+				4354C4C847CC4B0C39BA231E /* _ifq.cpp in Sources */,
+				9295078BFDCED94B5B805334 /* poly1305.c in Sources */,
+				69735B163FF5FCDCFB547433 /* key_wrap.c in Sources */,
+				FCB905EA9C8CD7BC480B12CC /* gmac.c in Sources */,
+				CB41682F66BEA4F49D7B984C /* rmd160.c in Sources */,
+				D87177F1D3FB2B971A15252F /* idgen.c in Sources */,
+				EA0EE52C6F818C79439BBF8B /* compat.cpp in Sources */,
+				FC89C77106C8EB2044697A44 /* zutil.c in Sources */,
+				7621606C34ED1F1F6FDCEADB /* ItlHalService.cpp in Sources */,
+				4D4C1370910E5E00029AC208 /* ItlIwx.cpp in Sources */,
+				09E32EA64C717B6182255355 /* utils.cpp in Sources */,
+				35137F9B8283E26DCDDE0CC8 /* fw.cpp in Sources */,
+				79768054163CD236B2ACEB2E /* io.cpp in Sources */,
+				21F1D81B181AFE26AFD8F2BB /* rx.cpp in Sources */,
+				F37BA652A29E99F80859689C /* coex.cpp in Sources */,
+				A13703C88CA193370360BD68 /* tx.cpp in Sources */,
+				7A6B12A4AF6B79D1C27CEDDC /* hw.cpp in Sources */,
+				8690600E98F7D3ACE8921D89 /* ItlIwn.cpp in Sources */,
+				B3BE157AFC87CE17F23F496F /* phy.cpp in Sources */,
+				C33578D1251135B7675BDEC1 /* mac80211.cpp in Sources */,
+				031BB1D156184CAA95A51164 /* nvm.cpp in Sources */,
+				71C89F7F348A28037E4DE4A3 /* ctxt.cpp in Sources */,
+				0CA9E4CBF3D214078705C624 /* led.cpp in Sources */,
+				30DAA4E795BD020A417F7389 /* power.cpp in Sources */,
+				7255CDC8D1B2BBE4224B87E4 /* scan.cpp in Sources */,
+				EF4DA2B5B0F130463078CB2A /* IOPCIEDeviceWrapper.cpp in Sources */,
+				68F89ED8F088C0C45CA91B4F /* ItlIwm.cpp in Sources */,
+				54A937F59C1E0C21AFB353CE /* AWDLBuildGuard.cpp in Sources */,
+				EB54320C83C7914F54DEFF97 /* i31.c in Sources */,
+				BB66BF1EC5284CAA7A520D5D /* ec_p256_m31.c in Sources */,
+				338BE4E3688D54B19A8091AA /* ieee80211_sae.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F93833C1E59709BF1E9A6C00 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9EB6A08C8CC1972CE9040089 /* ItlDma.cpp in Sources */,
+				DE851426D5D9D4A6E106A135 /* rs.cpp in Sources */,
+				BEEDD24E62B827334B9E7C95 /* _mbuf.cpp in Sources */,
+				BECEE24AED8A8F35B399685C /* ieee80211_ra.c in Sources */,
+				9773A6932984AFA39447CAB2 /* _task.cpp in Sources */,
+				97B398C48AC3A29CF9EBCA18 /* FwBinary.cpp in Sources */,
+				61BFB4186CB82602C90CFEB6 /* ieee80211_proto.c in Sources */,
+				5F917B940DE5D8030EB004DC /* _string.c in Sources */,
+				5BBA182D78B9B477322F3B6B /* ieee80211_ioctl.c in Sources */,
+				47CD6706FFFD57C6C5BA24B3 /* ieee80211.c in Sources */,
+				AD4E7C753FACEDB326312B04 /* ieee80211_rssadapt.c in Sources */,
+				B11842BFE71391D9B1D1BBD3 /* ieee80211_input.c in Sources */,
+				97E850876F110C62EC59E3E4 /* timeout.c in Sources */,
+				125B671E07D4D2E189CD4366 /* ieee80211_mira.c in Sources */,
+				B357E30FF479696BDE69D174 /* ieee80211_crypto_bip.c in Sources */,
+				E3C04D919B6B3BA37C360F55 /* ieee80211_crypto_tkip.c in Sources */,
+				35178FC52276C4E4A315B022 /* ieee80211_crypto_ccmp.c in Sources */,
+				C0C7B0F56FB04AE6057E1840 /* ieee80211_crypto_wep.c in Sources */,
+				88DDABC2E9EFDBAABFD67532 /* ieee80211_pae_input.c in Sources */,
+				58A785270CD04FDB6B8196F7 /* ieee80211_amrr.c in Sources */,
+				EC0FDF6FACF09E93B4C08C3E /* ieee80211_output.c in Sources */,
+				9E0B61634F0D0A20EA9FDECF /* ieee80211_crypto.c in Sources */,
+				D8D70E152655006E618A24C6 /* CTimeout.cpp in Sources */,
+				4A0F127968AE541E2B2C55AA /* ieee80211_regdomain.c in Sources */,
+				343370A73C1F42D5EB469BCE /* ieee80211_node.c in Sources */,
+				4118E0BBBA1A7E08F0C9097A /* ieee80211_pae_output.c in Sources */,
+				29A81D605B8E2C6AD16B16A6 /* sha1-pbkdf2.c in Sources */,
+				6D8D36310E4FBE1C162B23E2 /* aes.c in Sources */,
+				378CAF4A5DF14BA7FB92450C /* hmac.c in Sources */,
+				CCEA2AA79DCABFBCC8BBA22A /* sha2.c in Sources */,
+				127740941DC5997BF8A90BF3 /* rijndael.c in Sources */,
+				52C1DB5A7244D10C6587C3B0 /* ecb3_enc.c in Sources */,
+				A4448FAF258BC8567F12EAB4 /* set_key.c in Sources */,
+				C8FE357F1FF67A53DC7DF34C /* cast.c in Sources */,
+				51FECDAFAF3C8EDFE1104F34 /* michael.c in Sources */,
+				F1444CC0561B58A3DB6D9231 /* arp.c in Sources */,
+				D293401D1151D1BB0C696208 /* sha1.c in Sources */,
+				1F1B5FBC8DB8A9E807A88F2E /* cmac.c in Sources */,
+				B9D6F732B0C5B288BD903C80 /* ecb_enc.c in Sources */,
+				91E65BB27F2A06668F0CACB1 /* chachapoly.c in Sources */,
+				F8331B99918CD7DB4DA65F16 /* AirportItlwmV2.cpp in Sources */,
+				93CC6329F8902C7A69E65C64 /* md5.c in Sources */,
+				EF2F2228E92D0C3E6E1ED468 /* arc4.c in Sources */,
+				2D06F0A3C3E3B6195B04F980 /* AirportItlwmEthernetInterface.cpp in Sources */,
+				48679A2CA00126AE0F393C8C /* AirportItlwmSkywalkInterface.cpp in Sources */,
+				18E1E0B80627552ACA89B89B /* WCL.cpp in Sources */,
+				65E79D022223443F679F9AD9 /* blf.c in Sources */,
+				2440062CAB93ECF84B16D93D /* _ifq.cpp in Sources */,
+				87A0F4E0F2B87DFFD2D55A8C /* poly1305.c in Sources */,
+				DAD60023099989D16636483E /* key_wrap.c in Sources */,
+				B3E10736C1732A2CD526E6AD /* gmac.c in Sources */,
+				68BCFEAD47EAAC67F1CE6E02 /* rmd160.c in Sources */,
+				04DAEB1627AE3C905ECEF1A6 /* idgen.c in Sources */,
+				546C90A04FB50E9F8813E8DD /* compat.cpp in Sources */,
+				4A041C7D41CDE4FD2A59924A /* zutil.c in Sources */,
+				CB2A5D6967B3E8ED935ED0FC /* ItlHalService.cpp in Sources */,
+				DCE607333F5B6C0288C55493 /* ItlIwx.cpp in Sources */,
+				FEB07756DC8AB75FA88B8DFF /* utils.cpp in Sources */,
+				31C16896155BCBC3788D8D25 /* fw.cpp in Sources */,
+				92ACAA8F0BE8C42BD5FE8825 /* io.cpp in Sources */,
+				8F8B7F8F67D445930278347E /* rx.cpp in Sources */,
+				639A04F67AAE2D97283F9BDB /* coex.cpp in Sources */,
+				35AB0B203F10E3DDE731DE75 /* tx.cpp in Sources */,
+				B39AFD68318B6723A9582813 /* hw.cpp in Sources */,
+				A915181BA85AC4CF36624DA0 /* ItlIwn.cpp in Sources */,
+				35A22A36526CBBC9B22BA452 /* phy.cpp in Sources */,
+				BB916A822D24C7E59D518540 /* mac80211.cpp in Sources */,
+				52292F3D56ED177AD3A1A480 /* nvm.cpp in Sources */,
+				C11DAE1EE909E78270851684 /* ctxt.cpp in Sources */,
+				E5A38A666A0607D8563A22EB /* led.cpp in Sources */,
+				5D4116689139379385ABC5E0 /* power.cpp in Sources */,
+				C47FC178E91331D60668F5E9 /* scan.cpp in Sources */,
+				07E6FC2610B80F31E758D409 /* IOPCIEDeviceWrapper.cpp in Sources */,
+				5F927AE9F99AF0F3EF0BF6ED /* ItlIwm.cpp in Sources */,
+				E90E2703BCC2DC6B2C5739E5 /* AWDLBuildGuard.cpp in Sources */,
+				95CEA67EF2CEFD78987DF0B8 /* i31.c in Sources */,
+				DC4B667C96415EE4D6349FF1 /* ec_p256_m31.c in Sources */,
+				033CB9AC7CA53B33A498D65B /* ieee80211_sae.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		29317CF3217519B843293FC3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = x86_64;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_ENABLE_MODULES = NO;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_INPUT_FILETYPE = sourcecode.cpp.cpp;
+				GCC_OPTIMIZATION_LEVEL = 1;
+				GCC_PRECOMPILE_PREFIX_HEADER = YES;
+				GCC_PREFIX_HEADER = itlwm/PrivateSPI.pch;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					AIRPORT,
+					__PRIVATE_SPI__,
+					IO80211FAMILY_V2,
+					IEEE80211_STA_ONLY,
+					"AWDL_VERSION=\\\"2.4.1\\\"",
+					"GIT_COMMIT=\\\"\\\"",
+					"ITL_FORBIDDEN_BUILD=\\\"forbidden-0.7.0-beta.1-sequoia\\\"",
+					"__IO80211_TARGET=__MAC_15_2",
+					AIRPORT_WCL,
+					AIRPORT_VTD,
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/include",
+					"$(SRCROOT)/include/Airport",
+					"$(SRCROOT)/include/Airport/macOS15",
+					"$(SRCROOT)/include/ClientKit",
+					"$(SRCROOT)/itl80211",
+					"$(SRCROOT)/itl80211/linux",
+					"$(SRCROOT)/itl80211/openbsd/crypto",
+					"$(SRCROOT)/itl80211/openbsd/net80211",
+					"$(SRCROOT)/itl80211/openbsd/sys",
+					"$(SRCROOT)/itlwm/hal_iwm",
+					"$(SRCROOT)/itlwm/hal_iwn",
+					"$(SRCROOT)/itlwm/hal_iwx",
+					"$(SRCROOT)/MacKernelSDK/Headers",
+					"$(SRCROOT)/MacKernelSDK/Library/x86_64",
+					"$(SRCROOT)/itl80211/openbsd",
+				);
+				INFOPLIST_FILE = AirportItlwm/WCL/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				KERNEL_EXTENSION_HEADER_SEARCH_PATHS = "$(SDKROOT)/System/Library/Frameworks/Kernel.framework/PrivateHeaders $(SRCROOT)/MacKernelSDK/Headers";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
+				MACH_O_TYPE = mh_execute;
+				MACOSX_DEPLOYMENT_TARGET = 10.15;
+				MODULE_VERSION = 2.5.19;
+				OTHER_CFLAGS = (
+					"-ftrivial-auto-var-init=zero",
+					"-fstack-protector-strong",
+					"-Wno-deprecated-register",
+				);
+				OTHER_LDFLAGS = (
+					"-nostdlib",
+					"-Xlinker",
+					"-kext",
+					"-Xlinker",
+					"-no_fixup_chains",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zxystd.AirportItlwm;
+				PRODUCT_NAME = AirportItlwm;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+				VALID_ARCHS = x86_64;
+				WARNING_CFLAGS = "";
+				WRAPPER_EXTENSION = kext;
+			};
+			name = Debug;
+		};
+		341762C961B7D534A251B076 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = x86_64;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_ENABLE_MODULES = NO;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_INPUT_FILETYPE = sourcecode.cpp.cpp;
+				GCC_OPTIMIZATION_LEVEL = 1;
+				GCC_PRECOMPILE_PREFIX_HEADER = YES;
+				GCC_PREFIX_HEADER = itlwm/PrivateSPI.pch;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					AIRPORT,
+					__PRIVATE_SPI__,
+					IO80211FAMILY_V2,
+					IEEE80211_STA_ONLY,
+					"AWDL_VERSION=\\\"2.4.1\\\"",
+					"GIT_COMMIT=\\\"\\\"",
+					"ITL_FORBIDDEN_BUILD=\\\"forbidden-0.7.0-beta.1-sequoia\\\"",
+					"__IO80211_TARGET=__MAC_15_2",
+					AIRPORT_WCL,
+					AIRPORT_VTD,
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/include",
+					"$(SRCROOT)/include/Airport",
+					"$(SRCROOT)/include/Airport/macOS15",
+					"$(SRCROOT)/include/ClientKit",
+					"$(SRCROOT)/itl80211",
+					"$(SRCROOT)/itl80211/linux",
+					"$(SRCROOT)/itl80211/openbsd/crypto",
+					"$(SRCROOT)/itl80211/openbsd/net80211",
+					"$(SRCROOT)/itl80211/openbsd/sys",
+					"$(SRCROOT)/itlwm/hal_iwm",
+					"$(SRCROOT)/itlwm/hal_iwn",
+					"$(SRCROOT)/itlwm/hal_iwx",
+					"$(SRCROOT)/MacKernelSDK/Headers",
+					"$(SRCROOT)/MacKernelSDK/Library/x86_64",
+					"$(SRCROOT)/itl80211/openbsd",
+				);
+				INFOPLIST_FILE = AirportItlwm/WCL/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				KERNEL_EXTENSION_HEADER_SEARCH_PATHS = "$(SDKROOT)/System/Library/Frameworks/Kernel.framework/PrivateHeaders $(SRCROOT)/MacKernelSDK/Headers";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
+				MACH_O_TYPE = mh_execute;
+				MACOSX_DEPLOYMENT_TARGET = 10.15;
+				MODULE_VERSION = 2.5.19;
+				OTHER_CFLAGS = (
+					"-ftrivial-auto-var-init=zero",
+					"-fstack-protector-strong",
+					"-Wno-deprecated-register",
+				);
+				OTHER_LDFLAGS = (
+					"-nostdlib",
+					"-Xlinker",
+					"-kext",
+					"-Xlinker",
+					"-no_fixup_chains",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zxystd.AirportItlwm;
+				PRODUCT_NAME = AirportItlwm;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+				VALID_ARCHS = x86_64;
+				WARNING_CFLAGS = "";
+				WRAPPER_EXTENSION = kext;
+			};
+			name = Release;
+		};
+		37DBB089C6875271048B4609 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = x86_64;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_ENABLE_MODULES = NO;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_INPUT_FILETYPE = sourcecode.cpp.cpp;
+				GCC_OPTIMIZATION_LEVEL = 1;
+				GCC_PRECOMPILE_PREFIX_HEADER = YES;
+				GCC_PREFIX_HEADER = itlwm/PrivateSPI.pch;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					AIRPORT,
+					__PRIVATE_SPI__,
+					IO80211FAMILY_V2,
+					IEEE80211_STA_ONLY,
+					"AWDL_VERSION=\\\"2.4.1\\\"",
+					"GIT_COMMIT=\\\"\\\"",
+					"ITL_FORBIDDEN_BUILD=\\\"forbidden-0.7.0-beta.1-sonoma\\\"",
+					"__IO80211_TARGET=__MAC_14_4",
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/include",
+					"$(SRCROOT)/include/Airport",
+					"$(SRCROOT)/include/Airport/macOS14",
+					"$(SRCROOT)/include/ClientKit",
+					"$(SRCROOT)/itl80211",
+					"$(SRCROOT)/itl80211/linux",
+					"$(SRCROOT)/itl80211/openbsd/crypto",
+					"$(SRCROOT)/itl80211/openbsd/net80211",
+					"$(SRCROOT)/itl80211/openbsd/sys",
+					"$(SRCROOT)/itlwm/hal_iwm",
+					"$(SRCROOT)/itlwm/hal_iwn",
+					"$(SRCROOT)/itlwm/hal_iwx",
+					"$(SRCROOT)/MacKernelSDK/Headers",
+					"$(SRCROOT)/MacKernelSDK/Library/x86_64",
+					"$(SRCROOT)/itl80211/openbsd",
+				);
+				INFOPLIST_FILE = AirportItlwm/WCL/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				KERNEL_EXTENSION_HEADER_SEARCH_PATHS = "$(SDKROOT)/System/Library/Frameworks/Kernel.framework/PrivateHeaders $(SRCROOT)/MacKernelSDK/Headers";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
+				MACH_O_TYPE = mh_execute;
+				MACOSX_DEPLOYMENT_TARGET = 10.15;
+				MODULE_VERSION = 2.5.19;
+				OTHER_CFLAGS = (
+					"-ftrivial-auto-var-init=zero",
+					"-fstack-protector-strong",
+					"-Wno-deprecated-register",
+				);
+				OTHER_LDFLAGS = (
+					"-nostdlib",
+					"-Xlinker",
+					"-kext",
+					"-Xlinker",
+					"-no_fixup_chains",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zxystd.AirportItlwm;
+				PRODUCT_NAME = AirportItlwm;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+				VALID_ARCHS = x86_64;
+				WARNING_CFLAGS = "";
+				WRAPPER_EXTENSION = kext;
+			};
+			name = Debug;
+		};
+		61F1D667C4EEA1682E9ECE84 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = NO;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8E3229D98DEBC11AB1241172 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		9D75763DFC849B875885B39D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = x86_64;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_ENABLE_MODULES = NO;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_INPUT_FILETYPE = sourcecode.cpp.cpp;
+				GCC_OPTIMIZATION_LEVEL = 1;
+				GCC_PRECOMPILE_PREFIX_HEADER = YES;
+				GCC_PREFIX_HEADER = itlwm/PrivateSPI.pch;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					AIRPORT,
+					__PRIVATE_SPI__,
+					IO80211FAMILY_V2,
+					IEEE80211_STA_ONLY,
+					"AWDL_VERSION=\\\"2.4.1\\\"",
+					"GIT_COMMIT=\\\"\\\"",
+					"ITL_FORBIDDEN_BUILD=\\\"forbidden-0.7.0-beta.1\\\"",
+					"__IO80211_TARGET=__MAC_26_0",
+					AIRPORT_WCL,
+					AIRPORT_VTD,
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/include",
+					"$(SRCROOT)/include/Airport",
+					"$(SRCROOT)/include/Airport/macOS26",
+					"$(SRCROOT)/include/ClientKit",
+					"$(SRCROOT)/itl80211",
+					"$(SRCROOT)/itl80211/linux",
+					"$(SRCROOT)/itl80211/openbsd/crypto",
+					"$(SRCROOT)/itl80211/openbsd/net80211",
+					"$(SRCROOT)/itl80211/openbsd/sys",
+					"$(SRCROOT)/itlwm/hal_iwm",
+					"$(SRCROOT)/itlwm/hal_iwn",
+					"$(SRCROOT)/itlwm/hal_iwx",
+					"$(SRCROOT)/MacKernelSDK/Headers",
+					"$(SRCROOT)/MacKernelSDK/Library/x86_64",
+					"$(SRCROOT)/itl80211/openbsd",
+				);
+				INFOPLIST_FILE = AirportItlwm/WCL/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				KERNEL_EXTENSION_HEADER_SEARCH_PATHS = "$(SDKROOT)/System/Library/Frameworks/Kernel.framework/PrivateHeaders $(SRCROOT)/MacKernelSDK/Headers";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
+				MACH_O_TYPE = mh_execute;
+				MACOSX_DEPLOYMENT_TARGET = 10.15;
+				MODULE_VERSION = 2.5.19;
+				OTHER_CFLAGS = (
+					"-ftrivial-auto-var-init=zero",
+					"-fstack-protector-strong",
+					"-Wno-deprecated-register",
+				);
+				OTHER_LDFLAGS = (
+					"-nostdlib",
+					"-Xlinker",
+					"-kext",
+					"-Xlinker",
+					"-no_fixup_chains",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zxystd.AirportItlwm;
+				PRODUCT_NAME = AirportItlwm;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+				VALID_ARCHS = x86_64;
+				WARNING_CFLAGS = "";
+				WRAPPER_EXTENSION = kext;
+			};
+			name = Debug;
+		};
+		A2C23991EF2029D253B3383B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = x86_64;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_ENABLE_MODULES = NO;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_INPUT_FILETYPE = sourcecode.cpp.cpp;
+				GCC_OPTIMIZATION_LEVEL = 1;
+				GCC_PRECOMPILE_PREFIX_HEADER = YES;
+				GCC_PREFIX_HEADER = itlwm/PrivateSPI.pch;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					AIRPORT,
+					__PRIVATE_SPI__,
+					IO80211FAMILY_V2,
+					IEEE80211_STA_ONLY,
+					"AWDL_VERSION=\\\"2.4.1\\\"",
+					"GIT_COMMIT=\\\"\\\"",
+					"ITL_FORBIDDEN_BUILD=\\\"forbidden-0.7.0-beta.1-sonoma\\\"",
+					"__IO80211_TARGET=__MAC_14_4",
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/include",
+					"$(SRCROOT)/include/Airport",
+					"$(SRCROOT)/include/Airport/macOS14",
+					"$(SRCROOT)/include/ClientKit",
+					"$(SRCROOT)/itl80211",
+					"$(SRCROOT)/itl80211/linux",
+					"$(SRCROOT)/itl80211/openbsd/crypto",
+					"$(SRCROOT)/itl80211/openbsd/net80211",
+					"$(SRCROOT)/itl80211/openbsd/sys",
+					"$(SRCROOT)/itlwm/hal_iwm",
+					"$(SRCROOT)/itlwm/hal_iwn",
+					"$(SRCROOT)/itlwm/hal_iwx",
+					"$(SRCROOT)/MacKernelSDK/Headers",
+					"$(SRCROOT)/MacKernelSDK/Library/x86_64",
+					"$(SRCROOT)/itl80211/openbsd",
+				);
+				INFOPLIST_FILE = AirportItlwm/WCL/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				KERNEL_EXTENSION_HEADER_SEARCH_PATHS = "$(SDKROOT)/System/Library/Frameworks/Kernel.framework/PrivateHeaders $(SRCROOT)/MacKernelSDK/Headers";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
+				MACH_O_TYPE = mh_execute;
+				MACOSX_DEPLOYMENT_TARGET = 10.15;
+				MODULE_VERSION = 2.5.19;
+				OTHER_CFLAGS = (
+					"-ftrivial-auto-var-init=zero",
+					"-fstack-protector-strong",
+					"-Wno-deprecated-register",
+				);
+				OTHER_LDFLAGS = (
+					"-nostdlib",
+					"-Xlinker",
+					"-kext",
+					"-Xlinker",
+					"-no_fixup_chains",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zxystd.AirportItlwm;
+				PRODUCT_NAME = AirportItlwm;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+				VALID_ARCHS = x86_64;
+				WARNING_CFLAGS = "";
+				WRAPPER_EXTENSION = kext;
+			};
+			name = Release;
+		};
+		C2EBEDF6579670B42F33A88F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = x86_64;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_ENABLE_MODULES = NO;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_INPUT_FILETYPE = sourcecode.cpp.cpp;
+				GCC_OPTIMIZATION_LEVEL = 1;
+				GCC_PRECOMPILE_PREFIX_HEADER = YES;
+				GCC_PREFIX_HEADER = itlwm/PrivateSPI.pch;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					AIRPORT,
+					__PRIVATE_SPI__,
+					IO80211FAMILY_V2,
+					IEEE80211_STA_ONLY,
+					"AWDL_VERSION=\\\"2.4.1\\\"",
+					"GIT_COMMIT=\\\"\\\"",
+					"ITL_FORBIDDEN_BUILD=\\\"forbidden-0.7.0-beta.1\\\"",
+					"__IO80211_TARGET=__MAC_26_0",
+					AIRPORT_WCL,
+					AIRPORT_VTD,
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/include",
+					"$(SRCROOT)/include/Airport",
+					"$(SRCROOT)/include/Airport/macOS26",
+					"$(SRCROOT)/include/ClientKit",
+					"$(SRCROOT)/itl80211",
+					"$(SRCROOT)/itl80211/linux",
+					"$(SRCROOT)/itl80211/openbsd/crypto",
+					"$(SRCROOT)/itl80211/openbsd/net80211",
+					"$(SRCROOT)/itl80211/openbsd/sys",
+					"$(SRCROOT)/itlwm/hal_iwm",
+					"$(SRCROOT)/itlwm/hal_iwn",
+					"$(SRCROOT)/itlwm/hal_iwx",
+					"$(SRCROOT)/MacKernelSDK/Headers",
+					"$(SRCROOT)/MacKernelSDK/Library/x86_64",
+					"$(SRCROOT)/itl80211/openbsd",
+				);
+				INFOPLIST_FILE = AirportItlwm/WCL/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				KERNEL_EXTENSION_HEADER_SEARCH_PATHS = "$(SDKROOT)/System/Library/Frameworks/Kernel.framework/PrivateHeaders $(SRCROOT)/MacKernelSDK/Headers";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
+				MACH_O_TYPE = mh_execute;
+				MACOSX_DEPLOYMENT_TARGET = 10.15;
+				MODULE_VERSION = 2.5.19;
+				OTHER_CFLAGS = (
+					"-ftrivial-auto-var-init=zero",
+					"-fstack-protector-strong",
+					"-Wno-deprecated-register",
+				);
+				OTHER_LDFLAGS = (
+					"-nostdlib",
+					"-Xlinker",
+					"-kext",
+					"-Xlinker",
+					"-no_fixup_chains",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zxystd.AirportItlwm;
+				PRODUCT_NAME = AirportItlwm;
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+				VALID_ARCHS = x86_64;
+				WARNING_CFLAGS = "";
+				WRAPPER_EXTENSION = kext;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0153884CDB26C87261EE2FA3 /* Build configuration list for PBXProject "AirportItlwm" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61F1D667C4EEA1682E9ECE84 /* Debug */,
+				8E3229D98DEBC11AB1241172 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		03A8A08B62A385A879FA5A17 /* Build configuration list for PBXNativeTarget "AirportItlwm-Sonoma" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A2C23991EF2029D253B3383B /* Release */,
+				37DBB089C6875271048B4609 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		24280A927B3D77B3273D6B2C /* Build configuration list for PBXNativeTarget "AirportItlwm-Tahoe" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2EBEDF6579670B42F33A88F /* Release */,
+				9D75763DFC849B875885B39D /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		99840FEBC1C3D238C5F147CD /* Build configuration list for PBXNativeTarget "AirportItlwm-Sequoia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				341762C961B7D534A251B076 /* Release */,
+				29317CF3217519B843293FC3 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AACCF7FB534C4DB94863ADF4 /* Project object */;
+}
