@@ -895,7 +895,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
 				MACH_O_TYPE = mh_execute;
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MODULE_VERSION = 2.5.19;
+				MODULE_VERSION = 2.5.20;
 				OTHER_CFLAGS = (
 					"-ftrivial-auto-var-init=zero",
 					"-fstack-protector-strong",
@@ -976,7 +976,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
 				MACH_O_TYPE = mh_execute;
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MODULE_VERSION = 2.5.19;
+				MODULE_VERSION = 2.5.20;
 				OTHER_CFLAGS = (
 					"-ftrivial-auto-var-init=zero",
 					"-fstack-protector-strong",
@@ -1055,7 +1055,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
 				MACH_O_TYPE = mh_execute;
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MODULE_VERSION = 2.5.19;
+				MODULE_VERSION = 2.5.20;
 				OTHER_CFLAGS = (
 					"-ftrivial-auto-var-init=zero",
 					"-fstack-protector-strong",
@@ -1251,7 +1251,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
 				MACH_O_TYPE = mh_execute;
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MODULE_VERSION = 2.5.19;
+				MODULE_VERSION = 2.5.20;
 				OTHER_CFLAGS = (
 					"-ftrivial-auto-var-init=zero",
 					"-fstack-protector-strong",
@@ -1330,7 +1330,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
 				MACH_O_TYPE = mh_execute;
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MODULE_VERSION = 2.5.19;
+				MODULE_VERSION = 2.5.20;
 				OTHER_CFLAGS = (
 					"-ftrivial-auto-var-init=zero",
 					"-fstack-protector-strong",
@@ -1411,7 +1411,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/MacKernelSDK/Library/x86_64";
 				MACH_O_TYPE = mh_execute;
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				MODULE_VERSION = 2.5.19;
+				MODULE_VERSION = 2.5.20;
 				OTHER_CFLAGS = (
 					"-ftrivial-auto-var-init=zero",
 					"-fstack-protector-strong",

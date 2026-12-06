@@ -469,7 +469,10 @@ static constexpr size_t kAwdlAmsduTxBuffer = 4096;
 // went on as a frame of its own, in order).
 static uint32_t awdlAmsduTxSent, awdlAmsduTxSubframes, awdlAmsduTxNotReady, awdlAmsduTxNoRoom, awdlAmsduTxNoNext,
     awdlAmsduTxSplit;
-static constexpr uint16_t kAwdlAmsduTxMaxMpdu = uint16_t(AWDL::kAmsduBaselineMpdu);
+// The largest A-MSDU 802.11 allows. The firmware turns this TLC field into the per-peer A-MSDU limit it reports
+// back (it said 3500 when we announced the 3895-byte baseline), which is what caps how many subframes we can pack
+// into one MPDU - and the bytes per MPDU is what sets throughput, since one aggregate per completion is all we get.
+static constexpr uint16_t kAwdlAmsduTxMaxMpdu = 11454;
 // The last A-MSDU TX command as handed to the hardware (length, offload_assist, TB1 length, payload segments and the
 // first two segment lengths, queue): if the firmware still rejects one, AWDL_AmsduTx shows what it was given.
 static uint32_t awdlAmsduTxLastLen, awdlAmsduTxLastOffload, awdlAmsduTxLastTb1, awdlAmsduTxLastSegs,
@@ -7384,10 +7387,18 @@ static uint32_t awdlCoexBaTxResponses, awdlCoexBaTxResponseFrames, awdlCoexBaTxA
 // Both data paths share the same window record: the block-ack path judges it by the block-ack traffic
 // it draws, the standalone path by the firmware's per-frame responses. A window with no answer marks
 // the peer, not the interface, so the next phone is still addressed with what it can decode.
-static uint32_t awdlCoexHeDemotes, awdlCoexHeStreak;
+static uint32_t awdlCoexHeDemotes, awdlCoexHeStreak, awdlCoexHeMcsCaps;
+// A peer that failed an HE window keeps VHT for the rest of its session, but the rate control it was
+// given stays whatever it was: the HE table the firmware accepted keeps steering the station at HE
+// rates it no longer answers. This asks the block-ack path to re-send the table as VHT 80 2SS.
+static bool awdlBaTlcReinitPending;
 static uint64_t awdlCoexHeArmUS;
 static uint32_t awdlCoexHeArmFrames, awdlCoexHeArmNotifs, awdlCoexHeArmTx, awdlCoexHeArmAcked;
 static uint32_t awdlHeSoloSent, awdlHeSoloDone, awdlHeSoloOK, awdlHeSoloArmDone, awdlHeSoloArmOK;
+// A frame shorter than this is a handshake, a synchronization or a block-ack reply, and its fate says
+// nothing about whether the peer can decode our HE payload. During a receive-only transfer we send
+// nothing but those, and an earlier build demoted HE on exactly that traffic before any data flowed.
+static constexpr unsigned kAwdlHeEvidenceBytes = 1200;
 // The peer our unicast data is going to. A Block Ack queue belongs to one slot, but what a peer can
 // decode is looked up by destination every time a rate is built: the old global modulation count let
 // one phone's HE leave the next phone addressed with HE it could not take.
@@ -7441,12 +7452,18 @@ static void noteAwdlCoexPeerRate(AWDL::PeerSlot &peer, uint32_t rate, size_t len
     }
 }
 
-// HE to this peer, and no wider change than that: the evidence is the peer's own record, and a
-// window of ours that draws no acknowledgements demotes *this peer* to VHT 80 for the rest of its
-// session. It never parks HE for the whole interface, which is what left the 11 Pro at HT 20 MHz.
+// HE to this peer, and no wider change than that: a window of ours that draws no acknowledgements
+// demotes *this peer* to VHT 80 for the rest of its session. It never parks HE for the whole
+// interface, which is what left the 11 Pro at HT 20 MHz.
+//
+// HE does not wait for the peer to prove it can take it. The peer's record (heHeard, heMcs[],
+// wide80Heard) only sets the MCS ladder and the width; whether HE may be used at all is decided by
+// the card's own capability and then by what the data frames report. Requiring proof first meant a
+// fresh session sent VHT until the phone happened to transmit at HE itself, which is the phone-to-Mac
+// direction - the opposite of the one that carries the file.
 static bool awdlCoexHeAllowedFor(AWDL::PeerSlot *peer)
 {
-    if (peer == nullptr || !peer->heHeard || peer->heDemoted)
+    if (peer == nullptr || peer->heDemoted)
         return false;
     const uint64_t now = uptimeMicroseconds();
     if (awdlCoexHeArmUS && now - awdlCoexHeArmUS >= 1000000ULL &&
@@ -7454,32 +7471,58 @@ static bool awdlCoexHeAllowedFor(AWDL::PeerSlot *peer)
         const uint32_t notifs = awdlCoexBaTxNotifs - awdlCoexHeArmNotifs;
         const uint32_t ba = awdlCoexBaTxFrames - awdlCoexHeArmTx;
         const uint32_t acked = awdlCoexBaTxAcked - awdlCoexHeArmAcked;
-        if (!notifs || (ba >= 32 && acked < ba * 3 / 4)) {
+        // Only our own sent traffic can judge this peer; an empty window says nothing about it. The old
+        // rule demoted on "no block-ack notification", which fired on the first second after HE was armed
+        // (the queue is new, nothing is aggregated yet) and also during a phone-to-Mac transfer, when this
+        // side only sends sync and acknowledgements. The window then slid past a link that answered 94%.
+        if (ba >= 32 && acked < ba * 3 / 4) {
+            awdlCoexHeArmUS = 0;   // the next HE attempt opens a fresh window
+            // One step down the HE ladder before leaving it: 1024-QAM is the first thing a phone
+            // with a marginal window will fail, and dropping to MCS 9 keeps the HE framing.
+            if (!peer->heMcsCapped) {
+                peer->heMcsCapped = true;
+                ++awdlCoexHeMcsCaps;
+                awdlBaTlcReinitPending = true;   // re-send the table, now capped at MCS 9
+                awdlHeSoloArmDone = awdlHeSoloDone;
+                awdlHeSoloArmOK = awdlHeSoloOK;
+                return true;
+            }
             peer->heDemoted = true;
             ++awdlCoexHeDemotes;
             ++awdlCoexHeStreak;
-            awdlCoexHeArmUS = 0;   // the next HE attempt opens a fresh window
+            awdlBaTlcReinitPending = true;   // and the station stops following the HE table
             awdlHeSoloArmDone = awdlHeSoloDone;
             awdlHeSoloArmOK = awdlHeSoloOK;
             return false;
         }
         awdlCoexHeStreak = 0;   // the peer decoded this window: forget the failures before it
-        awdlCoexHeArmUS = 0;
+        awdlCoexHeArmUS = ba < 32 ? now : 0;   // too little sent to judge: slide the window
+        (void)notifs;
     }
     return true;
 }
 static bool awdlHeSoloAllowedFor(AWDL::PeerSlot *peer)
 {
-    if (peer == nullptr || !peer->heHeard || peer->heDemoted)
+    if (peer == nullptr || peer->heDemoted)
         return false;
     const uint32_t done = awdlHeSoloDone - awdlHeSoloArmDone;
-    if (done >= 16) {   // no block-ack here: the firmware's own send reports are the whole evidence
+    if (done >= 32) {   // no block-ack here: the firmware's own send reports are the whole evidence
         const uint32_t ok = awdlHeSoloOK - awdlHeSoloArmOK;
         if (ok * 2 < done) {
+            awdlCoexHeArmUS = 0;
+            // Same ladder as the block-ack path: cap the MCS before dropping HE altogether.
+            if (!peer->heMcsCapped) {
+                peer->heMcsCapped = true;
+                ++awdlCoexHeMcsCaps;
+                awdlBaTlcReinitPending = true;
+                awdlHeSoloArmDone = awdlHeSoloDone;
+                awdlHeSoloArmOK = awdlHeSoloOK;
+                return true;
+            }
             peer->heDemoted = true;
             ++awdlCoexHeDemotes;
             ++awdlCoexHeStreak;
-            awdlCoexHeArmUS = 0;
+            awdlBaTlcReinitPending = true;
             awdlHeSoloArmDone = awdlHeSoloDone;
             awdlHeSoloArmOK = awdlHeSoloOK;
             return false;
@@ -7505,13 +7548,19 @@ static int awdlCoexPeerModulation(AWDL::PeerSlot *peer, unsigned step, bool both
     if (!bothChains && want > 9)
         want = 9;   // one chain: no 1024-QAM
     *twoStreams = false;
-    if (peer != nullptr && peer->heHeard && !peer->heDemoted) {
-        const bool two = peer->heNss >= 2 && bothChains;
-        const uint8_t cap = peer->heMcs[two ? 2 : 1];
+    // HE first, without waiting for the peer to prove it. A peer that was heard at HE sets the MCS
+    // ceiling and the stream count; a peer we have not heard from yet starts on the low end of the
+    // ladder below, which is why a first HE attempt cannot be the 2x2 MCS 11 that stalled the 11 Pro.
+    // A peer that really cannot decode it loses HE for its session after one 32-frame window.
+    if (peer != nullptr && !peer->heDemoted) {
+        const bool two = peer->heHeard ? (peer->heNss >= 2 && bothChains) : bothChains;
+        const uint8_t cap = peer->heHeard ? peer->heMcs[two ? 2 : 1] : 0;
         *twoStreams = two;
         // The peer's own rate control picks its MCS for the moment's channel, not for its decoder:
         // a floor of MCS 7 keeps a quiet minute from pinning the transfer to 64-QAM-class crawl.
         *mcs = cap != 0 && cap < want ? (cap < 7 ? 7 : cap) : want;
+        if (peer->heMcsCapped && *mcs > 9)
+            *mcs = 9;   // this peer failed an HE window at 1024-QAM: MCS 9 is its ceiling now
         return kCoexModHe;
     }
     // VHT is the default whenever the peer is new or showed 80 MHz: every AWDL device is 80 MHz
@@ -8540,6 +8589,7 @@ static void coexistencePublish()
             {"AWDL_CoexVhtFrames", awdlCoexVhtFrames},
             {"AWDL_CoexHeFrames", awdlCoexHeFrames},
             {"AWDL_CoexHeDemotes", awdlCoexHeDemotes},
+            {"AWDL_CoexHeMcsCaps", awdlCoexHeMcsCaps},
             {"AWDL_CoexBaTxAggEnableStatus", awdlCoexBaTxAggEnableStatus},
             {"AWDL_CoexPeerSyncFrames", awdlCoexPeerSyncFrames},
             {"AWDL_CoexAwSyncFrames", awdlCoexAwSyncFrames},
@@ -8548,6 +8598,28 @@ static void coexistencePublish()
             {"AWDL_CoexRxHeFrames", awdlCoexRxHeFrames}
             };
             publishCoexU32(root, props27, nitems(props27));
+            {
+                // 每个 peer 槽的最近一次 BA 速率：sN:RRRRRR/N（rate / 通知数）。rate 的 bit8-10
+                // 是调制类型，3=VHT、4=HE，于是某个槽实际在用哪种调制可以直接读出来，不必靠推断。
+                char rates[AWDL::kMaxPeerSlots * 20 + 4];
+                size_t used = 0;
+                rates[0] = 0;
+                for (unsigned i = 0; i < AWDL::kMaxPeerSlots && used + 20 < sizeof(rates); ++i) {
+                    if (!awdlPeers[i].added && !awdlPeers[i].txRateNotifs)
+                        continue;
+                    const int n = snprintf(rates + used, sizeof(rates) - used, "%ss%u:%06X/%u",
+                                           used ? " " : "", i,
+                                           unsigned(awdlPeers[i].txLastRate),
+                                           unsigned(awdlPeers[i].txRateNotifs));
+                    if (n <= 0 || size_t(n) >= sizeof(rates) - used)
+                        break;
+                    used += size_t(n);
+                }
+                if (OSString *s = OSString::withCString(rates)) {
+                    root->setProperty("AWDL_BaSlotRates", s);
+                    s->release();
+                }
+            }
             root->setProperty("AWDL_CoexScheduleCalibrated", awdlCoexScheduleCalibrated);
             const CoexU32Property props28[] = {
             {"AWDL_CoexPeerSequenceRejected", awdlCoexPeerSequenceRejected},
@@ -9589,6 +9661,17 @@ static uint32_t awdlBaTxMinMcs = 4;
 static uint32_t awdlBaTxFixedFrames;
 static bool awdlBaTx, awdlBaTlc;
 static uint8_t awdlBaTlcStation = kAwdlBaStationId;   // the station awdlBaTlc's rate control is for
+// Whether the peer whose rate control is being set has shown HE and has not been demoted. iwx_rs_init
+// is only handed the BSS node, which describes the card itself, so the peer's record is carried here
+// and cleared together with awdlBaTlc.
+static bool awdlBaTlcPeerHe;
+// That peer's HE table is capped at MCS 9: it answered HE but not 1024-QAM.
+static bool awdlBaTlcHeMcsCap9;
+// HE rate control for the AWDL peer stations is off. The firmware answers TLC_MNG_MODE_HE with
+// ADVANCED_SYSASSERT (0x20101A0D) even when the table is the legal 0x0fff and its HE station
+// context was accepted (measured 2026-12-06, sta 3 at 80 MHz, umac data1=0xA data2=0x5); HE frames
+// ride the VHT table meanwhile. Flipping this re-arms the context and the HE table together.
+static constexpr bool kAwdlBaTlcUseHe = true;
 static int awdlBaTxQueue = -1;
 static uint32_t awdlBaTxState, awdlBaTxAsks, awdlBaTxAnswerStatus = 0xffffffffU, awdlBaTxQueueResult;
 static uint32_t awdlBaTxFrames, awdlBaTxNotifs, awdlBaTxSentAir, awdlBaTxAcked, awdlBaTxDelba, awdlBaTxRefused, awdlBaTxSingles;
@@ -11514,12 +11597,12 @@ coexistenceDataPump(struct iwx_softc *sc, unsigned budget)
                 parkFrame(slotIndex);
                 continue;
             }
-            // -awdlamsdutx: in bulk, packed with the next frame for this peer when it fits (both consumed if so).
-            const int packed = own->txBulk.bulk ? coexistenceAmsduTry(sc, *own, next) : 0;
-            if (packed) {
+            // -awdlamsdutx: in bulk, packed with the next frames for this peer when they fit (all of them consumed).
+            const int used = own->txBulk.bulk ? coexistenceAmsduTry(sc, *own, next) : 0;
+            if (used) {
                 own->aggFailStreak = 0;
-                if (budget)
-                    --budget;   // the second frame
+                const unsigned packedWith = unsigned(used) - 1;   // `next` already cost one
+                budget = budget > packedWith ? budget - packedWith : 0;
                 continue;
             }
             if (coexistencePeerSendAgg(sc, *own, next)) {
@@ -11558,10 +11641,11 @@ coexistenceDataPump(struct iwx_softc *sc, unsigned budget)
             unicast && !mbuf_next(next) && nextBytes[0] == 0x08 &&
             uint32_t(sc->txq[awdlPeer.txQueue].queued) < coexistenceBlockAckTransmitQueuedCapacity() &&
             AWDL::sameAddress(nextBytes + 4, awdlPeer.addr)) {
-            // -awdlamsdutx: in bulk, packed with the next frame for the peer when it fits (both consumed if so).
-            if (aggregate && coexistenceAmsduTry(sc, awdlPeer, next)) {
-                if (budget)
-                    --budget;   // the second frame
+            // -awdlamsdutx: in bulk, packed with the next frames for the peer when they fit (all of them consumed).
+            const int used = aggregate ? coexistenceAmsduTry(sc, awdlPeer, next) : 0;
+            if (used) {
+                const unsigned packedWith = unsigned(used) - 1;   // `next` already cost one
+                budget = budget > packedWith ? budget - packedWith : 0;
                 continue;
             }
             // QoS data on TID 0 with our sequence, on the peer's aggregation queue, at firmware-chosen rates.
@@ -11859,7 +11943,10 @@ coexistenceBlockAckAddPeer(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, const
     cmd.station_type = IWX_STA_LINK;
     cmd.mac_id_n_color = htole32(IWX_FW_CMD_ID_AND_COLOR(kAwdlCoexMacId, 0));
     IEEE80211_ADDR_COPY(&cmd.addr, peer);
-    cmd.tid_disable_tx = htole16(0xffff);
+    // 72 firmware refuses a later ADD_STA MODIFY that clears tid_disable_tx once the station already owns an
+    // immediate BA session (0x20103121, data2=MODIFY, data3=TID_DISABLE_TX|QUEUES). So the TX TID is enabled
+    // here, at station creation, and the enabling MODIFY is never sent afterwards.
+    cmd.tid_disable_tx = htole16(uint16_t(0xffff & ~(1U << kAwdlBaTxTid)));
     cmd.station_flags = htole32((width == 80 ? IWX_STA_FLG_FAT_EN_80MHZ : IWX_STA_FLG_FAT_EN_20MHZ) |
                                 IWX_STA_FLG_MIMO_EN_MIMO2 |
                                 (awdlCoexBaTxEnabled && width == 80 ? IWX_STA_FLG_MAX_AGG_SIZE_1024K :
@@ -11912,7 +11999,10 @@ coexistenceBlockAckAddPeer(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, const
     awdlPeer.bulk = AWDL::PeerBulkState{};
     ++awdlPeer.txToken;
     awdlPeer.txRestUntilUS = 0;
-    awdlPeer.heDemoted = false;   // a new session starts from the peer's own record again
+    // A new session starts from the peer's own record again: full HE, not the capped table and not
+    // the VHT fallback a previous session ended on.
+    awdlPeer.heDemoted = false;
+    awdlPeer.heMcsCapped = false;
     awdlPeer.probeTried = 0;
     awdlPeer.probeUntilUS = awdlPeer.lastRxPayloadUS = awdlPeer.txLastAggUS = 0;
     memcpy(awdlPeer.addr, peer, sizeof(awdlPeer.addr));
@@ -12675,9 +12765,17 @@ static bool c_baTxOffPass(ItlIwx *self, struct iwx_softc *sc, AWDL::PeerSlot &p,
     awdlBaTx80Active = p.width == 80;
     awdlBaTlcStation = p.station;
     awdlBaTlc = true;
+    awdlBaTlcPeerHe = !p.heDemoted;
+    awdlBaTlcHeMcsCap9 = p.heMcsCapped;
+    // HE station context first: the table below carries HE from the first frame, and the firmware
+    // needs this context to accept HE frames for a peer that has no node.
+    if (kAwdlBaTlcUseHe && awdlBaTlcPeerHe)
+        (void)self->iwx_config_he_sta_id(sc, p.station, p.addr);
     const int err = self->iwx_rs_init(sc, reinterpret_cast<struct iwx_node *>(sc->sc_ic.ic_bss), true);
     awdlBaTlc = false;
     awdlBaTlcStation = kAwdlBaStationId;
+    awdlBaTlcPeerHe = false;
+    awdlBaTlcHeMcsCap9 = false;
     awdlBaTx80Active = before80;
     if (!c_ownLive(sc, gen, tok) || !coexistenceBlockAckQueueCurrent(gen, tok, owner.peer, index))
         return false;
@@ -12704,7 +12802,10 @@ static bool c_baTxEnablingPass(ItlIwx *self, struct iwx_softc *sc, AWDL::PeerSlo
     cmd.mac_id_n_color = htole32(IWX_FW_CMD_ID_AND_COLOR(kAwdlCoexMacId, 0));
     cmd.add_modify = IWX_STA_MODE_MODIFY;
     cmd.tid_disable_tx = htole16(uint16_t(0xffff & ~(1U << kAwdlBaTxTid)));
-    cmd.modify_mask = IWX_STA_MODIFY_TID_DISABLE_TX;
+    // Same as the slot-0 path above: a TID change names the queue and sets STA_MODIFY_QUEUES on the
+    // old TX API, as iwlmvm does. Firmware 72 asserts when tfd_queue_msk is left empty.
+    cmd.tfd_queue_msk = htole32(p.txQueue >= 0 ? 1u << p.txQueue : 0u);
+    cmd.modify_mask = IWX_STA_MODIFY_QUEUES | IWX_STA_MODIFY_TID_DISABLE_TX;
     uint32_t status = IWX_ADD_STA_SUCCESS;
     const int err = self->iwx_send_cmd_pdu_status(sc, IWX_ADD_STA, sizeof(cmd), &cmd, &status);
     if (!c_ownLive(sc, gen, tok))
@@ -12779,12 +12880,12 @@ coexistencePeerSendAgg(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, mbuf_t ne
     return true;
 }
 
-// -awdlamsdutx (step A3): packs `first` with the next queued frame for the same peer into one A-MSDU on the peer's
-// aggregation queue, if the peer agreed, the firmware enabled A-MSDU on the TID and both fit every limit. The next
-// frame is taken only when it will fit (popTransmitFor), so order is kept and nothing is put back. Returns 0 when it
-// didn't try (the caller sends `first` as before; nothing was taken), 1 when both went as one A-MSDU, 2 when both were
-// taken but couldn't be packed: then each went on its own, in order (aggregated, else singly). `first` is consumed
-// unless 0 is returned.
+// -awdlamsdutx (step A3): prefetches the next frames queued for the same peer and packs them with `first` into one
+// A-MSDU on the peer's aggregation queue, if the peer agreed, the firmware enabled A-MSDU on the TID and they fit
+// every limit. Each frame is taken only when it will fit (popTransmitFor), so order is kept and nothing is put back.
+// Returns 0 when it didn't try (the caller sends `first` as before; nothing was taken), otherwise the number of
+// frames consumed (2..kAmsduMaxSubframes): packed as one A-MSDU, or sent on their own in order when they couldn't be
+// packed. `first` is consumed unless 0 is returned.
 static bool
 a_amsduReady(const AWDL::PeerSlot &p)
 {
@@ -12821,24 +12922,45 @@ coexistenceAmsduTry(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, mbuf_t first
         return 0;
     }
 
-    mbuf_t second = nullptr;
-    if (buildTransmitFor(getController(), &second, awdlPeer.addr, room) != kIOReturnSuccess ||
-        second == nullptr) {
-        ++awdlAmsduTxNoNext;
-        return 0;
+    // Prefetch first, pack second. Taking one frame, packing, then asking again emptied the staging queue between
+    // pump passes - the firmware's own queue stayed at ~48 while every A-MSDU came out two subframes wide, because
+    // the pump had already handed the queue's frames on one at a time. Every limit is re-checked as each frame is
+    // pulled (amsduRoomForNext), so the pack simply stops at the last frame that fits.
+    mbuf_t extra[AWDL::kAmsduMaxSubframes - 1] = {};
+    const uint8_t *frames[AWDL::kAmsduMaxSubframes] = {firstBytes};
+    size_t lengths[AWDL::kAmsduMaxSubframes] = {firstLength};
+    unsigned int count = 1;
+    unsigned int taken = 0;
+    size_t nextRoom = room;
+    while (count < AWDL::kAmsduMaxSubframes && nextRoom != 0) {
+        mbuf_t more = nullptr;
+        if (buildTransmitFor(getController(), &more, awdlPeer.addr, nextRoom) != kIOReturnSuccess ||
+            more == nullptr)
+            break;
+        const uint8_t *moreBytes = static_cast<const uint8_t *>(mbuf_data(more));
+        const size_t moreLength = mbuf_len(more);
+        extra[taken] = more;
+        if (!AWDL::amsduCandidate(moreBytes, moreLength) ||
+            !AWDL::amsduSameHeader(firstBytes, moreBytes)) {
+            ++taken;   // not packable: it still goes, on its own, right after the A-MSDU
+            break;
+        }
+        frames[count] = moreBytes;
+        lengths[count] = moreLength;
+        ++count;
+        ++taken;
+        nextRoom = AWDL::amsduRoomForNext(limits, kAwdlBaTxTid, lengths, count);
     }
 
-    const uint8_t *frames[2] = {firstBytes, static_cast<const uint8_t *>(mbuf_data(second))};
-    const size_t lengths[2] = {firstLength, mbuf_len(second)};
     struct ieee80211com *ic = &sc->sc_ic;
     mbuf_t amsdu = nullptr;
     unsigned int chunks = 1;
-    const size_t mpdu = AWDL::amsduMpduLength(lengths, 2);
+    const size_t mpdu = count >= 2 ? AWDL::amsduMpduLength(lengths, count) : 0;
 
-    if (AWDL::amsduAllowed(limits, kAwdlBaTxTid, lengths, 2) && mpdu != 0 &&
+    if (count >= 2 && AWDL::amsduAllowed(limits, kAwdlBaTxTid, lengths, count) && mpdu != 0 &&
         !mbuf_allocpacket(MBUF_DONTWAIT, mpdu - AWDL::kAmsduFcs, &chunks, &amsdu) &&
         amsdu != nullptr && mbuf_next(amsdu) == nullptr) {
-        const size_t built = AWDL::buildAmsdu(frames, lengths, 2, kAwdlBaTxTid, awdlPeer.txSeq,
+        const size_t built = AWDL::buildAmsdu(frames, lengths, count, kAwdlBaTxTid, awdlPeer.txSeq,
                                               static_cast<uint8_t *>(mbuf_data(amsdu)),
                                               mbuf_maxlen(amsdu));
         if (built != 0) {
@@ -12861,13 +12983,21 @@ coexistenceAmsduTry(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, mbuf_t first
                     ++awdlPeer.txAggFrames;
                     ++awdlPeerTxAggFrames;
                 }
-                awdlCoexDataTx += 2;
+                awdlCoexDataTx += count;
                 awdlCoexLastDataUS = awdlPeer.txLastAggUS;
                 ++awdlAmsduTxSent;
-                awdlAmsduTxSubframes += 2;
+                awdlAmsduTxSubframes += count;
                 mbuf_freem(first);
-                mbuf_freem(second);
-                return 1;
+                // A frame pulled for the pack that didn't fit still goes, in order, right after the burst: freeing
+                // it here would hand the peer a gap in the middle of its stream.
+                for (unsigned int i = 0; i < taken; ++i) {
+                    if (i + 1 < count)
+                        mbuf_freem(extra[i]);
+                    else if (!coexistencePeerSendAgg(sc, awdlPeer, extra[i]))
+                        (void)coexistencePeerSendSingle(sc, extra[i]);
+                    extra[i] = nullptr;
+                }
+                return int(1 + taken);
             }
             ieee80211_release_node(ic, node);
             ++awdlCoexBaTxSubmitErrors;
@@ -12877,12 +13007,21 @@ coexistenceAmsduTry(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, mbuf_t first
     if (amsdu != nullptr)
         mbuf_freem(amsdu);
 
+    if (count < 2 && taken == 0) {
+        // Nothing to pack with: the caller sends `first` as before.
+        ++awdlAmsduTxNoNext;
+        return 0;
+    }
+
+    // Not packable (or no room): everything already taken goes out in order, aggregated where it can be.
     ++awdlAmsduTxSplit;
     if (!coexistencePeerSendAgg(sc, awdlPeer, first))
         (void)coexistencePeerSendSingle(sc, first);
-    if (!coexistencePeerSendAgg(sc, awdlPeer, second))
-        (void)coexistencePeerSendSingle(sc, second);
-    return 2;
+    for (unsigned int i = 0; i < taken; ++i) {
+        if (!coexistencePeerSendAgg(sc, awdlPeer, extra[i]))
+            (void)coexistencePeerSendSingle(sc, extra[i]);
+    }
+    return int(1 + taken);
 }
 
 // One frame on the listener's single-frame queue (consumed either way).
@@ -13170,6 +13309,22 @@ coexistenceBlockAckHandle(struct iwx_softc *sc)
         coexistenceBlockAckEvent('S', unsigned(awdlCoexBaEventLastState & 0xff), unsigned(awdlPeer.txState), 0);
         awdlCoexBaEventLastState = awdlPeer.txState;
     }
+    // A peer that lost an HE window gets its table re-sent: still HE when only the MCS ceiling fell
+    // (heMcsCapped, table capped at MCS 9), VHT when HE itself was given up. Either way the firmware
+    // stops steering the station at rates the peer stopped answering.
+    if (awdlBaTlcReinitPending && awdlPeer.added && awdlPeer.txState == kCoexBaTxAgreed) {
+        const bool before80 = awdlBaTx80Active;
+        awdlBaTx80Active = awdlPeer.width == 80;
+        awdlBaTlc = true;
+        awdlBaTlcPeerHe = !awdlPeer.heDemoted;
+        awdlBaTlcHeMcsCap9 = awdlPeer.heMcsCapped;
+        (void)iwx_rs_init(sc, reinterpret_cast<struct iwx_node *>(sc->sc_ic.ic_bss), true);
+        awdlBaTlc = false;
+        awdlBaTlcPeerHe = false;
+        awdlBaTlcHeMcsCap9 = false;
+        awdlBaTx80Active = before80;
+        awdlBaTlcReinitPending = false;
+    }
     // Detect outbound payload bursts within a quarter second after BA is ready.
     (void)AWDL::noteBaTxTraffic(awdlPeer.txBulk, now, awdlCoexTxDestFrames,
                                   awdlPeer.txState == kCoexBaTxAgreed);
@@ -13225,8 +13380,14 @@ coexistenceBlockAckHandle(struct iwx_softc *sc)
         const bool before80 = awdlBaTx80Active;
         awdlBaTx80Active = awdlPeer.width == 80;
         awdlBaTlc = true;
+        awdlBaTlcPeerHe = !awdlPeer.heDemoted;
+        awdlBaTlcHeMcsCap9 = awdlPeer.heMcsCapped;
+        if (kAwdlBaTlcUseHe && awdlBaTlcPeerHe)
+            (void)iwx_config_he_sta_id(sc, awdlPeer.station, awdlPeer.addr);
         err = iwx_rs_init(sc, reinterpret_cast<struct iwx_node *>(sc->sc_ic.ic_bss), true);
         awdlBaTlc = false;
+        awdlBaTlcPeerHe = false;
+        awdlBaTlcHeMcsCap9 = false;
         awdlBaTx80Active = before80;
         if (!c_ownLive(sc, gen, tok) || !coexistenceBlockAckQueueCurrent(gen, tok, owner.peer))
             return;
@@ -13249,7 +13410,11 @@ coexistenceBlockAckHandle(struct iwx_softc *sc)
         cmd.mac_id_n_color = htole32(macColor);
         cmd.add_modify = IWX_STA_MODE_MODIFY;
         cmd.tid_disable_tx = htole16(uint16_t(0xffff & ~(1U << kAwdlBaTxTid)));
-        cmd.modify_mask = IWX_STA_MODIFY_TID_DISABLE_TX;
+        // iwlmvm always names the station's queues with a TID change, and sets STA_MODIFY_QUEUES on the
+        // old TX API (which this driver uses: SCD_QUEUE_CFG). Firmware 72 asserts on a TID enable that
+        // leaves tfd_queue_msk empty (0x20103121, data3 = modify_mask = 0x02); firmware 68 took it.
+        cmd.tfd_queue_msk = htole32(awdlPeer.txQueue >= 0 ? 1u << awdlPeer.txQueue : 0u);
+        cmd.modify_mask = IWX_STA_MODIFY_QUEUES | IWX_STA_MODIFY_TID_DISABLE_TX;
         status = IWX_ADD_STA_SUCCESS;
         err = iwx_send_cmd_pdu_status(sc, IWX_ADD_STA, sizeof(cmd), &cmd, &status);
         if (!c_ownLive(sc, gen, tok))
@@ -14354,7 +14519,9 @@ d1_rxAwdlHandleFrame(struct iwx_softc *sc, struct ieee80211com *ic, IOEthernetCo
                                 awdlPeer.txWindow = answer.window && answer.window < 64 ? answer.window : 64;
                                 if (awdlPeer.txWindow < 64)
                                     ++awdlCoexBaTxSmallWindows;
-                                awdlPeer.txState = kCoexBaTxEnabling;
+                                // tid_disable_tx was already cleared in the ADD_STA that created this station;
+                                // go straight to Agreed instead of asking the firmware to modify a live BA TID.
+                                awdlPeer.txState = kCoexBaTxAgreed;
                             }
                         }
                     }
@@ -15286,8 +15453,10 @@ iwx_rx_tx_cmd_single(struct iwx_softc *sc, struct iwx_rx_packet *pkt,
         const bool sentOK = status == IWX_TX_STATUS_SUCCESS;
         const auto *sent = awdlBurst.front();
         const bool resent = sent->isRetry;
-        if ((le32toh(tx_resp->initial_rate) & IWX_RATE_MCS_MOD_TYPE_MSK) == IWX_RATE_MCS_HE_MSK) {
-            // The standalone HE path has no block-ack session, so these reports are all the evidence it has.
+        if ((le32toh(tx_resp->initial_rate) & IWX_RATE_MCS_MOD_TYPE_MSK) == IWX_RATE_MCS_HE_MSK &&
+            sent->length >= kAwdlHeEvidenceBytes) {
+            // The standalone HE path has no block-ack session, so these reports are all the evidence it
+            // has - but only a payload frame is evidence. Handshakes and replies never count.
             ++awdlHeSoloDone;
             if (sentOK)
                 ++awdlHeSoloOK;
@@ -15587,6 +15756,8 @@ d2_baRecord(ItlIwx *self, struct iwx_softc *sc,
         awdlCoexBaTxSentAir += sentAir;
         awdlCoexBaTxAcked += ackedAir;
         awdlCoexBaTxLastRate = le32toh(ba_res->tx_rate);
+        awdlPeer.txLastRate = awdlCoexBaTxLastRate;
+        ++awdlPeer.txRateNotifs;
         awdlCoexBaTxPeakReportedFrames = MAX(awdlCoexBaTxPeakReportedFrames, uint32_t(sentAir));
         if (veryHighThroughput80TwoStream(awdlCoexBaTxLastRate))
             ++awdlCoexBaTxVht80TwoStreamNotifs;
@@ -15596,6 +15767,9 @@ d2_baRecord(ItlIwx *self, struct iwx_softc *sc,
     }
     if (notifSlot && !coexBaQueue) {
         notifSlot->txLastNotifUS = uptimeMicroseconds();
+        // 槽 0 走上面的 COEX_PEER0 分支，这里是 1..N 槽：同一个 tx_rate 也留一份在该 peer 上。
+        notifSlot->txLastRate = le32toh(ba_res->tx_rate);
+        ++notifSlot->txRateNotifs;
         awdlPeerBaTxSentAir += sentAir;
         awdlPeerBaTxAcked += ackedAir;
     }
@@ -15660,10 +15834,14 @@ d2_baRefill(ItlIwx *self, struct iwx_softc *sc, IOWorkLoop *wl, IOEthernetContro
     const bool recentAggregate = awdlPeer.txLastAggUS != 0 &&
         uptimeMicroseconds() - awdlPeer.txLastAggUS < 300000ULL;
     if (awdlCoexBaRefillEnabled && coexReclaimed && queueInGate) {
-        const uint32_t halfCap = (coexistenceBlockAckTransmitQueuedCapacity() + 1) / 2;
+        // Top the firmware queue back up to the peer's window after every completion, not just
+        // once it fell under half: the A-MPDU the firmware builds is bounded by what it finds
+        // queued, so a half-full ring caps the burst at ~22 frames and leaves the air empty
+        // between completions.
+        const uint32_t cap = coexistenceBlockAckTransmitQueuedCapacity();
         const bool sessionLive = awdlPeer.txState == kCoexBaTxAgreed &&
             (awdlPeer.txBulk.bulk || recentAggregate) && !awdlPeer.pause.paused && !awdlCoexMovePending;
-        if (sc->txq[queue].queued < int(halfCap) && sessionLive) {
+        if (sc->txq[queue].queued < int(cap) && sessionLive) {
             const uint32_t before = awdlCoexBaTxFrames;
             self->coexistenceDataPump(sc, 64);
             ++awdlCoexBaRefillKicks;
@@ -15678,7 +15856,7 @@ d2_baRefill(ItlIwx *self, struct iwx_softc *sc, IOWorkLoop *wl, IOEthernetContro
         AWDL::PeerSlot &p = *peerReclaimed;
         const bool recent = p.txLastAggUS != 0 && uptimeMicroseconds() - p.txLastAggUS < 300000ULL;
         const bool peerLive = peerTransmitReady(p, sc) &&
-            sc->txq[p.txQueue].queued < int((peerTransmitCapacity(p) + 1) / 2) &&
+            sc->txq[p.txQueue].queued < int(peerTransmitCapacity(p)) &&
             (p.txBulk.bulk || recent) && !p.pause.paused;
         if (peerLive) {
             const uint32_t before = awdlPeerTxAggFrames;
@@ -16910,7 +17088,9 @@ iwx_tx_fill_cmd(struct iwx_softc *sc, struct iwx_node *in,
             uint8_t mcs = 0;
             const int mod = awdlCoexPeerModulation(txPeer, awdlCoexRateStep, heBothChains, &mcs, &twoStreams);
             if (mod == kCoexModHe && awdlCoexHeAllowedFor(txPeer)) {
-                *flags |= IWX_TX_FLAGS_CMD_RATE;
+                // No pinned CMD_RATE: the firmware's own rate control picks the rate, so HE,
+                // VHT or a per-frame mix are all its decision. The ladder is still written so
+                // the field is never left uninitialised.
                 *rate_n_flags = htole32(awdlCoexHeRateFlags(mcs, twoStreams));
                 noteAwdlCoexHeFrame();
             }
@@ -16935,7 +17115,8 @@ iwx_tx_fill_cmd(struct iwx_softc *sc, struct iwx_node *in,
             if (mod == kCoexModHe && !awdlHeSoloAllowedFor(txPeer))
                 mod = kCoexModVht;
             if (mod != kCoexModHt) {
-                *flags |= IWX_TX_FLAGS_CMD_RATE;
+                // As above: no pinned CMD_RATE, the firmware's rate control chooses. The chosen
+                // ladder is written only to keep the field defined.
                 *rate_n_flags = htole32(mod == kCoexModHe ? awdlCoexHeRateFlags(mcs, twoStreams) :
                                                                awdlCoexVhtRateFlags(mcs, twoStreams));
                 if (mod == kCoexModHe) {
@@ -18882,7 +19063,7 @@ iwx_umac_scan_size(struct iwx_softc *sc)
     
     if (scan_ver == 12)
         return sizeof(iwx_scan_req_umac_v12);
-    else if (scan_ver == 14)
+    else if (scan_ver >= 14)
         return sizeof(iwx_scan_req_umac_v14);
     
     if (isset(sc->sc_ucode_api, IWX_UCODE_TLV_API_ADAPTIVE_DWELL_V2))
@@ -18999,7 +19180,7 @@ iwx_umac_scan(struct iwx_softc *sc, int bgscan)
     
     if (scan_ver == 12)
         return iwx_umac_scan_v12(sc, bgscan);
-    else if (scan_ver == 14)
+    else if (scan_ver >= 14)
         return iwx_umac_scan_v14(sc, bgscan);
     
     req_len = iwx_umac_scan_size(sc);
@@ -19772,9 +19953,13 @@ iwx_mac_ctxt_cmd_fill_sta(struct iwx_softc *sc, struct iwx_node *in,
     sta->dtim_time = htole32(ni->ni_rstamp + dtim_off);
     sta->dtim_tsf = htole64(tsf + dtim_off);
     sta->bi = htole32(ni->ni_intval);
-    sta->bi_reciprocal = htole32(iwx_reciprocal(ni->ni_intval));
+    // These two offsets were the beacon/DTIM reciprocals in STA_MAC_DATA_API_S_VER_1;
+    // VER_2 renamed them to reserved1 and data_policy, and newer firmware validates
+    // data_policy as an enum. A reciprocal (e.g. 0xFFFFFFFF/100 = 0x028F5C28) trips
+    // an ADVANCED_SYSASSERT on the first associated MAC_CONTEXT. Leave both zero.
+    sta->bi_reciprocal = 0;
     sta->dtim_interval = htole32(ni->ni_intval * ni->ni_dtimperiod);
-    sta->dtim_reciprocal = htole32(iwx_reciprocal(sta->dtim_interval));
+    sta->dtim_reciprocal = 0;
     sta->listen_interval = htole32(10);
     sta->assoc_id = htole32(ni->ni_associd);
     sta->assoc_beacon_arrive_time = htole32(ni->ni_rstamp);
@@ -19819,15 +20004,15 @@ iwx_mac_ctxt_cmd(struct iwx_softc *sc, struct iwx_node *in, uint32_t action,
         if (awdlBaMacType == IWX_FW_MAC_TYPE_IBSS) {
             // No beacon template is ever sent, so this context shouldn't beacon.
             cmd.ibss.bi = htole32(100);
-            cmd.ibss.bi_reciprocal = htole32(iwx_reciprocal(100));
+            cmd.ibss.bi_reciprocal = 0;    // VER_2: reserved1
         } else if (awdlBaMacType) {
             // Associated, so the firmware treats the peer's sessions as live. No AP exists
             // here, so there are no beacons, and nothing in monitor mode acts on missing them.
             cmd.sta.is_assoc = htole32(action != IWX_FW_CTXT_ACTION_ADD);
             cmd.sta.bi = htole32(100);
-            cmd.sta.bi_reciprocal = htole32(iwx_reciprocal(100));
+            cmd.sta.bi_reciprocal = 0;     // VER_2: reserved1
             cmd.sta.dtim_interval = htole32(100);
-            cmd.sta.dtim_reciprocal = htole32(iwx_reciprocal(100));
+            cmd.sta.dtim_reciprocal = 0;   // VER_2: data_policy
             cmd.sta.listen_interval = htole32(10);
             cmd.sta.assoc_id = htole32(1);
         }
@@ -20407,6 +20592,40 @@ iwx_config_he_sta(struct iwx_softc *sc, struct ieee80211_node *ni)
     return err;
 }
 
+// The HE station context for one of the AWDL peer stations. Such a peer has no associated node,
+// so its capabilities come from the card itself (ic_he_cap_elem, filled at attach). The command
+// is sent even when the firmware's version table does not list it: on this AX200 the table has no
+// IWX_STA_HE_CTXT_CMD, and returning early there is what has kept HE off every peer. The logged
+// result is the only evidence of whether the firmware accepted it.
+int ItlIwx::
+iwx_config_he_sta_id(struct iwx_softc *sc, uint8_t sta_id, const uint8_t *ref_bssid)
+{
+    struct ieee80211com *ic = &sc->sc_ic;
+    struct ieee80211_node ni;
+
+    memset(&ni, 0, sizeof(ni));
+    ni.ni_flags = IEEE80211_NODE_HE | IEEE80211_NODE_HECAP | IEEE80211_NODE_HEOP;
+    ni.ni_he_cap_elem = ic->ic_he_cap_elem;
+
+    struct iwx_he_sta_context_cmd cmd;
+    iwx_build_he_sta(&ni, &cmd);
+    cmd.sta_id = sta_id;
+    // The peer this station carries is the only BSS-like thing the AWDL path has: no association,
+    // no bss node, so the reference address would otherwise stay all zeroes. The rate table in HE
+    // mode is rejected (0x20101A0D, umac data1=0x0A data2=0x5) until this station names one.
+    if (ref_bssid != nullptr)
+        IEEE80211_ADDR_COPY(cmd.ref_bssid_addr, ref_bssid);
+
+    uint8_t ver = iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP, IWX_STA_HE_CTXT_CMD);
+    const bool forced = ver != 1 && ver != 2;
+    const uint8_t sendVer = forced ? 2 : ver;
+    const uint16_t len = sendVer == 1 ? 80 : sizeof(cmd);
+    const int err = iwx_send_cmd_pdu(sc,
+        iwx_cmd_id(IWX_STA_HE_CTXT_CMD, IWX_DATA_PATH_GROUP, sendVer),
+        0, len, &cmd);
+    return err;
+}
+
 int ItlIwx::
 iwx_rs_init(struct iwx_softc *sc, struct iwx_node *in, bool update)
 {
@@ -20447,6 +20666,9 @@ iwx_rs_init(struct iwx_softc *sc, struct iwx_node *in, bool update)
             le16toh(cfg_cmd.ht_rates[0][0]), le16toh(cfg_cmd.ht_rates[1][0]),
             le16toh(cfg_cmd.ht_rates[0][1]), le16toh(cfg_cmd.ht_rates[1][1]));
     if (awdlBaTlc) {
+        // TLC v4 is sent again now that the peer station's ADD_STA is accepted by the 72 firmware:
+        // without it the station keeps rate index 0 and every frame leaves as a single legacy MPDU.
+        // The v4 struct below is emitted as-is (no v3 fallback on 72).
         // The peer has no node here. High HT rates only: it leaves the channel often, and rate
         // control would otherwise take that for a bad link and drop far down.
         // Start from an empty rate table: the HE and VHT helpers above filled it from the BSS node,
@@ -20468,16 +20690,61 @@ iwx_rs_init(struct iwx_softc *sc, struct iwx_node *in, bool update)
         if (awdlCoexOwnChan)
             cfg_cmd.non_ht_rates = htole16(IEEE80211_IS_CHAN_2GHZ(awdlCoexOwnChan) ? 0xfff : 0xff0);
         if (awdlBaTx80Active) {
-            // The same high-rates-only rule, at VHT: MCS 4 to 9.
-            cfg_cmd.mode = IWX_TLC_MNG_MODE_VHT;
-            const uint16_t vhtMask = uint16_t(0x3ffU & ~((1U << awdlBaTxMinMcs) - 1U));
-            cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] = htole16(vhtMask);
-            cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] = twoStreams ? htole16(vhtMask) : 0;
+            // HE when the peer's own frames showed HE and it has not been demoted, VHT otherwise.
+            // HE's table is not free-form like VHT's: the firmware takes only the three capability
+            // steps 0-7, 0-9 and 0-11 (0x0ff, 0x3ff, 0xfff). A VHT-style floor mask (0x3f0) in HE
+            // mode is what it answered with ADVANCED_SYSASSERT (0x20101A0D) for stations 3 and 5.
+            // The floor therefore cannot be carried into HE; the step is taken from the card's own
+            // HE capability, as Linux does when the peer's own table is the same one.
+            if (kAwdlBaTlcUseHe && awdlBaTlcPeerHe) {
+                const uint16_t tx80 = le16toh(sc->sc_ic.ic_he_mcs_nss_supp.tx_mcs_80);
+                cfg_cmd.mode = IWX_TLC_MNG_MODE_HE;
+                memset(cfg_cmd.ht_rates, 0, sizeof(cfg_cmd.ht_rates));
+                for (unsigned ss = 0; ss < IWX_TLC_NSS_MAX; ss++) {
+                    if (ss == 1 && !twoStreams)
+                        continue;
+                    // The card's own table, straight through: the firmware takes exactly the three
+                    // capability steps Linux maps here (0x0ff / 0x3ff / 0x0fff), and this AX200 reports
+                    // 0-11 on both streams, so 1024-QAM stays in. The old cap at MCS 9 was added while
+                    // chasing 0x20101A0D; that assert turned out to be the SGI bitmap sent with mode=3,
+                    // not the MCS ceiling, so there is nothing left to cap.
+                    uint16_t mask = rs_fw_he_ieee80211_mcs_to_rs_mcs((tx80 >> (2 * ss)) & 3);
+                    // A peer that answered HE but not 1024-QAM gets the same table without the top two
+                    // entries: this is the step between "full HE" and "no HE at all".
+                    if (awdlBaTlcHeMcsCap9)
+                        mask &= 0x03ff;
+                    cfg_cmd.ht_rates[ss][IWX_TLC_MCS_PER_BW_80] = htole16(mask);
+                }
+            } else {
+                const uint16_t mask = uint16_t(0x3ffU & ~((1U << awdlBaTxMinMcs) - 1U));
+                cfg_cmd.mode = IWX_TLC_MNG_MODE_VHT;
+                cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] = htole16(mask);
+                cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] = twoStreams ? htole16(mask) : 0;
+            }
             cfg_cmd.max_ch_width = IWX_TLC_MNG_CH_WIDTH_80MHZ;
         }
         cfg_cmd.chains = iwx_rs_fw_set_active_chains(iwx_fw_valid_tx_ant(sc));
         cfg_cmd.flags = iwx_rs_fw_get_config_flags(sc);
-        cfg_cmd.sgi_ch_width_supp = (1 << IWX_TLC_MNG_CH_WIDTH_20MHZ);
+        // That helper returns 0 while the interface is not associated (it describes the BSS node), and the
+        // AWDL peer is configured on the unassociated path. 1024-QAM needs LDPC, so the capability has to
+        // come from the card itself, which is what this station's TX actually is.
+        if (sc->sc_ic.ic_he_cap_elem.phy_cap_info[1] & IEEE80211_HE_PHY_CAP1_LDPC_CODING_IN_PAYLOAD)
+            cfg_cmd.flags |= IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK;
+        if (sc->sc_ic.ic_he_cap_elem.phy_cap_info[3] & IEEE80211_HE_PHY_CAP3_DCM_MAX_CONST_TX_MASK) {
+            cfg_cmd.flags |= IWX_TLC_MNG_CFG_FLAGS_HE_DCM_NSS_1_MSK;
+            if (twoStreams)
+                cfg_cmd.flags |= IWX_TLC_MNG_CFG_FLAGS_HE_DCM_NSS_2_MSK;
+        }
+        // Linux's rs_fw_sgi_cw_support() returns 0 for any HE peer: the SGI/width bitmap is a VHT-era
+        // field, and HE carries its guard interval in the per-frame rate flags instead. In HE mode this
+        // byte is the only one that still differed from the mode=2 command this station accepts.
+        if (cfg_cmd.mode == IWX_TLC_MNG_MODE_HE) {
+            cfg_cmd.sgi_ch_width_supp = 0;
+        } else {
+            cfg_cmd.sgi_ch_width_supp = (1 << IWX_TLC_MNG_CH_WIDTH_20MHZ);
+            if (awdlBaTx80Active && kAwdlBaTlcUseHe && awdlBaTlcPeerHe)
+                cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_80MHZ);
+        }
         goto send;
     }
     cfg_cmd.sta_id = IWX_STATION_ID;
@@ -25370,8 +25637,14 @@ blockAckTransmitStep(struct iwx_softc *sc)
         awdlBaTxSequence = uint16_t(sc->txq[queue].cur);
         // Rate control for the peer's station, which needs no node of its own here.
         awdlBaTlc = true;
+        awdlBaTlcPeerHe = !awdlPeer.heDemoted;
+        awdlBaTlcHeMcsCap9 = awdlPeer.heMcsCapped;
+        if (kAwdlBaTlcUseHe && awdlBaTlcPeerHe)
+            (void)iwx_config_he_sta_id(sc, kAwdlBaStationId, awdlCoexTxDest);
         const int err = iwx_rs_init(sc, reinterpret_cast<struct iwx_node *>(sc->sc_ic.ic_bss), true);
         awdlBaTlc = false;
+        awdlBaTlcPeerHe = false;
+        awdlBaTlcHeMcsCap9 = false;
         if (err) {
             awdlBaTxQueueResult = 0x40000000U | uint32_t(err);
             awdlBaTxState = kBaTxFailed;
@@ -27800,7 +28073,7 @@ const char iwl_ax411_killer_1690i_name[] =
     "Killer(R) Wi-Fi 6E AX1690i 160MHz Wireless Network Adapter (411NGW)";
 
 const struct iwl_cfg iwl_ax200_cfg_cc = {
-    .fwname = "iwlwifi-cc-a0-68.ucode",
+    .fwname = "iwlwifi-cc-a0-72.ucode",
     .device_family = IWX_DEVICE_FAMILY_22000,
     .tx_with_siso_diversity = 0,
     .uhb_supported = 0,

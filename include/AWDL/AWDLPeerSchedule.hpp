@@ -188,11 +188,21 @@ struct PeerSchedule {
         assumeZero = preserve;
     }
 
+    // 0 in a peer's sequence means "not specified": that entry stays on the home channel, the
+    // same reading our own advertised sequence uses (advertisedEntryZero). Counting it as away
+    // is what made a [6,0,149,0,...] sequence look like only 2 of 16 entries on our channel.
+    bool slotPresent(uint8_t channel) const
+    {
+        return channel == 0 || channel == ourChannel;
+    }
+
     bool known() const
     {
         return calibrated || (assumeZero && !refuted);
     }
 
+    // Offset 0 unless a calibration was earned after the assumption was refuted. The wire format
+    // defines entry k as the extended AW number modulo 16; see calibrate().
     uint8_t entryOffset() const
     {
         return calibrated ? offset : 0;
@@ -202,7 +212,7 @@ struct PeerSchedule {
     {
         unsigned count = 0;
         for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot)
-            count += (channels[slot] == ourChannel);
+            count += slotPresent(channels[slot]);
         return count;
     }
 
@@ -294,9 +304,8 @@ struct PeerSchedule {
 
     bool presentInEntry(uint32_t eaw) const
     {
-        return channels[peer_schedule_detail::sequenceIndex(eaw,
-                                                            entryOffset())] ==
-               ourChannel;
+        return slotPresent(channels[peer_schedule_detail::sequenceIndex(
+            eaw, entryOffset())]);
     }
 
     uint8_t channelAt(uint64_t at) const
@@ -367,9 +376,18 @@ struct PeerSchedule {
 
     void calibrate()
     {
+        // The wire format defines entry k as the extended AW number modulo 16, offset 0, and every
+        // calibration and the phone's own per-entry receive counts have found the same. Only a
+        // refuted assumption -- the peer's frames landing on entries the table calls away -- is
+        // evidence that the phase differs. Without it the bins cannot tell offset 0 from 8 on a
+        // peer whose away entries repeat (6 at slots 0 and 8), and one stray frame is enough to
+        // move the offset to the wrong one, which then reverses every present/away decision.
+        if (!refuted)
+            return;
+
         unsigned away = 0;
         for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
-            if (channels[slot] != ourChannel)
+            if (!slotPresent(channels[slot]))
                 ++away;
         }
         if (away == 0 || away == kPeerSeqEntries)
@@ -379,8 +397,8 @@ struct PeerSchedule {
         for (unsigned rotation = 0; rotation < kPeerSeqEntries; ++rotation) {
             uint32_t inAway = 0;
             for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
-                if (channels[(slot + rotation) % kPeerSeqEntries] !=
-                    ourChannel)
+                if (!slotPresent(
+                        channels[(slot + rotation) % kPeerSeqEntries]))
                     inAway += bins[slot];
             }
             scores[rotation] = inAway;
@@ -389,20 +407,40 @@ struct PeerSchedule {
         uint32_t best = 0xffffffffU;
         uint32_t second = 0xffffffffU;
         uint8_t bestOffset = 0;
+        uint8_t secondOffset = 0xff;
         for (unsigned rotation = 0; rotation < kPeerSeqEntries; ++rotation) {
             const uint32_t inAway = scores[rotation];
             if (inAway < best) {
                 second = best;
+                secondOffset = bestOffset;
                 best = inAway;
                 bestOffset = static_cast<uint8_t>(rotation);
             } else if (inAway < second) {
                 second = inAway;
+                secondOffset = static_cast<uint8_t>(rotation);
+            }
+        }
+
+        // A peer's 16 entries may repeat with a shorter period, so more than one rotation
+        // predicts exactly the same table. Two such rotations are one solution, not ambiguity:
+        // a sequence like [6,0,149,0,0,0,0,0] twice ties rotation 0 and 8, and rejecting the tie
+        // left such a peer uncalibrated for its whole session.
+        bool equivalent = false;
+        if (second == best && secondOffset != 0xff &&
+            secondOffset != bestOffset) {
+            equivalent = true;
+            for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+                if (channels[(slot + bestOffset) % kPeerSeqEntries] !=
+                    channels[(slot + secondOffset) % kPeerSeqEntries]) {
+                    equivalent = false;
+                    break;
+                }
             }
         }
 
         if ((best * 100) >
                 (binFrames * kPeerCalibrateMaxAwayPercent) ||
-            second <= best)
+            (second <= best && !equivalent))
             return;
 
         offset = bestOffset;
@@ -424,9 +462,8 @@ struct PeerSchedule {
 
     bool presentForTiming(uint32_t eaw) const
     {
-        return channels[peer_schedule_detail::sequenceIndex(eaw,
-                                                            entryOffset())] ==
-               ourChannel;
+        return slotPresent(channels[peer_schedule_detail::sequenceIndex(
+            eaw, entryOffset())]);
     }
 
     bool inPresentAwStart(uint64_t at, uint64_t windowUS,

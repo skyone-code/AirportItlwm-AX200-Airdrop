@@ -66,6 +66,11 @@ struct PeerSlot {
     uint64_t txRestUntilUS = 0;
     uint64_t txLastAggUS = 0;
     uint64_t txLastNotifUS = 0;
+    // 每个 peer station 自己的最近一次 BA 速率上报，与它占哪个槽无关。槽 0 另有一份全局副本
+    // (awdlCoexBaTxLastRate)，只有它被读出来过；其余槽的 tx_rate 一直没人保存，于是"HE 到底在不在用"
+    // 只能靠 HeDemotes 猜。这里让每个槽都留一份，按槽读 rate 的 mod 字段即可判断调制方式。
+    uint32_t txLastRate = 0;
+    uint32_t txRateNotifs = 0;
     bool queueAllocPending = false;
     uint64_t txFailedUS = 0;
     uint32_t aggFailStreak = 0;
@@ -112,6 +117,10 @@ struct PeerSlot {
     // HE went unanswered for a whole window: this peer keeps VHT 80 for the rest of its session,
     // and its next bulk frame clears the flag.
     bool heDemoted = false;
+    // HE answered, but not at the top of its ladder: a window that failed while the table carried
+    // 1024-QAM gets one more HE attempt with the table capped at MCS 9. Only a second failing window,
+    // now without 1024-QAM, demotes the peer to VHT - losing two MCS steps is cheaper than losing HE.
+    bool heMcsCapped = false;
 };
 
 inline bool samePeer(const uint8_t *a, const uint8_t *b)
