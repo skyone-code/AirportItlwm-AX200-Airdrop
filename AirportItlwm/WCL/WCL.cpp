@@ -413,6 +413,22 @@ IOReturn AirportItlwmSkywalkInterface::cmdFillChannelInfo(AirportItlwmSkywalkInt
     apple80211_country_code_data country = {};
     if (self->instance->getCOUNTRY_CODE((OSObject *)self, &country) == kIOReturnSuccess)
         copySpan(info->country, country.cc, 3);
+    // Diagnostic (#22): the compact per-channel record this path hands to IO80211. Channel 153 is
+    // the one its isValidChannel check keeps rejecting, so its channelSpec and flags byte are
+    // recorded verbatim next to the apple80211_channels_info dump.
+    static uint32_t wclProbeCalls;
+    char line[160];
+    size_t used = snprintf(line, sizeof(line), "#%u n=%u", ++wclProbeCalls, info->count);
+    for (uint16_t i = 0; i < info->count; ++i) {
+        const uint8_t ch = info->channels[i].channel;
+        if (ch != 149 && ch != 153)
+            continue;
+        if (used + 40 >= sizeof(line))
+            break;
+        used += snprintf(line + used, sizeof(line) - used, " ch%u@%u spec=%x fl=%x", ch, i,
+                         info->channels[i].channelSpec, info->channels[i].flags);
+    }
+    self->setProperty("ItlwmWCLChanProbe", line);
     return info->count ? kIOReturnSuccess : kIOReturnNotReady;
 }
 
@@ -2267,14 +2283,43 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
             return c;
         return nullptr;
     };
+    // Single radio, non-SDB: AWDL and the station link share one tuner, so the RTG sequence
+    // cannot hold both the AP channel and the AWDL channel.
+    // 2026-08 22:13 probe: reporting the infra channel (153) alone made our sequence collapse to
+    // a single slot pattern while the peer still advertised "149 149 149 0 0 0 0 0 6 149 149 0".
+    // updateSlotsCountConfigs logged "Mismatching channel sequence slots with peer (21/11)", the
+    // Ensemble start UMI (0xb000001) was never acked and start failed after the 3 s window.
+    // So while associated on 5 GHz report the AWDL channel (149) only and let native keep the RTG
+    // window there; 2.4 GHz association keeps the full list.
+    const ieee80211_channel *infra =
+        (ic->ic_state == IEEE80211_S_RUN && ic->ic_bss) ? ic->ic_bss->ni_chan : nullptr;
+    const bool assoc5GHz = infra != nullptr && IEEE80211_IS_CHAN_5GHZ(infra);
+    unsigned awdlIdx = 0;
+    if (assoc5GHz)
+    {
+        for (unsigned i = 1; i <= IEEE80211_CHAN_MAX; ++i)
+        {
+            if (ieee80211_chan2ieee(ic, &ic->ic_channels[i]) == 149 && ic->ic_channels[i].ic_freq != 0)
+            {
+                awdlIdx = i;
+                break;
+            }
+        }
+    }
+    const bool awdlOnly = awdlIdx != 0;
     for (unsigned i = 1; i <= IEEE80211_CHAN_MAX; ++i)
     {
+        if (awdlOnly && i != awdlIdx)
+            continue;
         const ieee80211_channel *channel = channelLive(i);
         if (channel == nullptr)
             continue;
+        // radarDFS must mirror the real regulatory flag, not be forced: forcing it on 5GHz made
+        // native treat the infra channel as radar-DFS and AWDL never came ON at all (no AWDLUmi /
+        // no RTG, and the continuity device was never discovered).
         AirportWCL::appendChannel(
             *info, i, IEEE80211_IS_CHAN_5GHZ(channel), channel->ic_flags & IEEE80211_CHAN_DFS,
-            channel->ic_flags & IEEE80211_CHAN_PASSIVE,
+            channel->ic_flags & IEEE80211_CHAN_PASSIVE, true,
             IEEE80211_IS_CHAN_HT40(channel) || IEEE80211_IS_CHAN_VHT40(channel),
             IEEE80211_IS_CHAN_VHT80(channel));
     }
@@ -2298,6 +2343,29 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
     snprintf(last, sizeof(last), "#%u %.2s 6=%c 36=%c 44=%c 149=%c", ++queries, info->country,
              state(6), state(36), state(44), state(149));
     instance->setProperty("ItlwmChannelsInfoLast", last);
+
+    char mode[64];
+    snprintf(mode, sizeof(mode), "%s n=%u ch=%u infra=%u", awdlOnly ? "awdl-only" : "full", info->count,
+             awdlOnly ? ieee80211_chan2ieee(ic, &ic->ic_channels[awdlIdx]) : 0u,
+             assoc5GHz ? ieee80211_chan2ieee(ic, infra) : 0u);
+    instance->setProperty("ItlwmWCLChannelMode", mode);
+
+    // Diagnostic (#23): the six per-channel byte arrays native composes its capability word from.
+    // Logged for the channels the RTG path checks, so we can see which slot bit0 actually is.
+    char dump[128];
+    snprintf(dump, sizeof(dump), "#%u n=%u", queries, info->count);
+    for (uint16_t i = 0; i < info->count && i < 400; ++i) {
+        const uint8_t ch = info->channel[i];
+        if (ch != 149 && ch != 153)
+            continue;
+        size_t used = strlen(dump);
+        if (used + 32 >= sizeof(dump))
+            break;
+        snprintf(dump + used, sizeof(dump) - used, " ch%u ind=%u dfs=%u ps=%u 40=%u 80=%u", ch,
+                 info->indoor[i], info->dfs[i], info->passive[i], info->supports40MHz[i],
+                 info->supports80MHz[i]);
+    }
+    instance->setProperty("ItlwmWCLNativeChan", dump);
     return info->count ? kIOReturnSuccess : kIOReturnNotReady;
 }
 

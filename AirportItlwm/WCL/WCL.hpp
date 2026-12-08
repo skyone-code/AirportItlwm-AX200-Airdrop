@@ -323,7 +323,7 @@ static_assert(offsetof(NativeChannelInfo, firmwareChannelSpec) == 0xc90,
 static_assert(offsetof(NativeChannelInfo, channelBitmap) == 0x12d0, "CHANNELS_INFO bitmap");
 
 inline bool appendChannel(NativeChannelInfo &info, unsigned channel, bool fiveGHz, bool dfs,
-                          bool passive, bool supports40MHz, bool supports80MHz)
+                          bool passive, bool indoor, bool supports40MHz, bool supports80MHz)
 {
     if (!channel || channel > 255 || info.count >= 400)
         return false;
@@ -333,6 +333,7 @@ inline bool appendChannel(NativeChannelInfo &info, unsigned channel, bool fiveGH
     info.firmwareChannelSpec[index] = spec;
     info.channel[index] = channel;
     info.dfs[index] = dfs;
+    info.indoor[index] = indoor;
     info.passive[index] = passive;
     info.supports40MHz[index] = supports40MHz;
     info.supports80MHz[index] = supports80MHz;

@@ -3,7 +3,16 @@
 
 #include "AirportItlwmV2.hpp"
 #include "AirportLLWInterface.hpp"
+#include <IOKit/IOCommandGate.h>
 #include <kern/thread_call.h>
+
+// The controller's command gate on the AirportItlwm work loop (AirportItlwm.cpp). IO80211 only
+// tolerates our native calls on that thread.
+extern IOCommandGate *_fCommandGate;
+
+// Opens the cached-UMI re-offer window (AirportItlwmV2.cpp). Used right after a successful
+// promotion so the peer sees an offer that already carries the group TLV.
+extern "C" void itlAwdlOpenUmiResendWindow(void);
 
 #if defined(ITL_AWDL_LLW)
 #include "AirportAWDLInterface.hpp"
@@ -42,6 +51,55 @@ extern "C" IOReturn itlLLWSetPeerTrafficRegistration(void *, void *)
     __asm__("__ZN22IO80211AWDLPeerManager30setAwdlPeerTrafficRegistrationEP41apple80211_awdl_peer_traffic_registration");
 extern "C" IOReturn itlLLWSendRealTimeUMI(void *, void *, uint32_t, uint32_t)
     __asm__("__ZN22IO80211AWDLPeerManager15sendRealTimeUMIEP15IO80211AWDLPeerjj");
+// The peer macOS itself registered for real-time service, shared from the awdl0 side
+// (AirportItlwmV2.cpp). The LLW companion injects its registration for that peer, so a Camera
+// to Sidecar switch serves the iPad instead of a hardcoded address.
+bool itlAwdlRtServedPeer(uint8_t out[6], char *nameOut, size_t nameCap, size_t *nameLenOut);
+// The driver-side supply of the RTG peer state and group membership (AirportItlwmV2.cpp). The
+// three peer bits are normally written by the peer's own RTG TLV; iOS never sends one to this
+// driver, so the companion supplies the same end state and native builds the member from it.
+void *itlAwdlPromotePeerToRtg(void *peerManager, const uint8_t *address, uint32_t role, uint32_t type);
+// The transmitter of the last AWDL frame addressed to awdl0 — the only runtime source for the peer
+// identity, because the registration macOS sends carries a zero address.
+bool itlAwdlRxPeer(uint8_t out[6], uint64_t maxAgeUS, uint64_t *ageUS);
+bool itlAwdlRtName(char *out, size_t cap);
+
+static uint64_t llwNowUs()
+{
+    uint64_t uptime = 0, ns = 0;
+    clock_get_uptime(&uptime);
+    absolutetime_to_nanoseconds(uptime, &ns);
+    return ns / 1000;
+}
+
+// The registration target: the peer macOS itself asked us to serve through the traffic
+// registration IOCTL — the iPad during Sidecar, the iPhone during Continuity Camera. macOS sends
+// that registration with a zero address, so when the address is unusable the peer is taken from
+// the receive path instead: the station that addresses its frames to this interface. No hardcoded
+// address exists anywhere in this path.
+static bool rtgServedTarget(uint8_t out[6], char *nameOut, size_t nameCap, size_t *nameLenOut)
+{
+    uint8_t served[6];
+    char servedName[33] = {};
+    size_t servedLen = 0;
+    const bool registered = itlAwdlRtServedPeer(served, servedName, sizeof(servedName), &servedLen);
+    if (!registered) {
+        // Address unusable: fall back to the peer the receive path saw.
+        if (!itlAwdlRxPeer(served, 30000000ULL, nullptr))
+            return false;
+        servedName[0] = 0;
+        servedLen = 0;
+        itlAwdlRtName(servedName, sizeof(servedName));
+    }
+    memcpy(out, served, 6);
+    if (nameOut && nameCap) {
+        memcpy(nameOut, servedName, nameCap - 1);
+        nameOut[nameCap - 1] = 0;
+    }
+    if (nameLenOut)
+        *nameLenOut = servedLen;
+    return true;
+}
 
 // apple80211_awdl_peer_traffic_registration, as IO80211Family reads it on macOS 26. The family
 // passes this pointer straight to setAwdlPeerTrafficRegistration; the layout below matches the
@@ -207,15 +265,98 @@ bool ItlLLWInterface::init()
     return true;
 }
 
+// Read-only sample of the native peer object. Publishes unconditionally (no change-detection) so an
+// all-zero read is distinguishable from "never sampled". Reports:
+//   peer+0x1b0..+0x1df  — AirDrop/pro-mode area, 0x1c8/0x1ca inside it
+//   peer->[0x20]+0x690..+0x6df — the real-time group record, 0x698 bit0 = RTG TLV present
+static void rtgSampleNativePeer(ItlLLWInterface *self, void *peer)
+{
+    if (!peer) return;
+    const uint8_t *base = reinterpret_cast<const uint8_t *>(peer);
+    static uint32_t peerSeq;
+    char hex[3 * 0x30 + 1];
+    for (size_t i = 0; i < 0x30; ++i)
+        snprintf(hex + i * 3, 4, "%02x ", base[0x1b0 + i]);
+    hex[0x30 * 3] = 0;
+    self->setProperty("AWDL_RTGNativePeer", hex);
+    self->setProperty("AWDL_RTGNativePeerSeq", ++peerSeq, 32);
+    uint8_t *const *shadowPtr = reinterpret_cast<uint8_t *const *>(base + 0x20);
+    uint8_t *shadow = shadowPtr ? *shadowPtr : nullptr;
+    if (!shadow) return;
+    char rec[3 * 0x50 + 1];
+    for (size_t i = 0; i < 0x50; ++i)
+        snprintf(rec + i * 3, 4, "%02x ", shadow[0x690 + i]);
+    rec[0x50 * 3] = 0;
+    self->setProperty("AWDL_RTGNativeGroup", rec);
+    self->setProperty("AWDL_RTGNativeGroupSeq", peerSeq, 32);
+    // shouldRemovePeerFromNDP (0xffffff80021aee38) reads exactly this word and drops the peer once
+    // it is older than 2000 ms, so publishing its age tells us whether the peer's action frames are
+    // refreshing it at all, independent of what the log line says about the peer type.
+    uint64_t afTicks = 0;
+    memcpy(&afTicks, shadow + 0x310, sizeof(afTicks));
+    uint64_t nowTicks = 0, ageNs = 0;
+    clock_get_uptime(&nowTicks);
+    if (afTicks && nowTicks > afTicks)
+        absolutetime_to_nanoseconds(nowTicks - afTicks, &ageNs);
+    self->setProperty("AWDL_RTGNativeAfAgeMs", static_cast<uint32_t>(ageNs / 1000000ULL), 32);
+    self->setProperty("AWDL_RTGNativeAfTicksLo", static_cast<uint32_t>(afTicks), 32);
+    // sendRealTimeUMI gates on [peer+0x18] +0x259 bit0 (refuses outright) and +0x258 bit0
+    // (decides whether the channel-index path is taken), so both bits are published here.
+    uint8_t *owner = *reinterpret_cast<uint8_t **>(const_cast<uint8_t *>(base) + 0x18);
+    if (!owner) {
+        self->setProperty("AWDL_PeerGate258", static_cast<uint32_t>(0xff), 32);
+        self->setProperty("AWDL_PeerGate259", static_cast<uint32_t>(0xff), 32);
+        return;
+    }
+    self->setProperty("AWDL_PeerGate258", static_cast<uint32_t>(owner[0x258] & 1), 32);
+    self->setProperty("AWDL_PeerGate259", static_cast<uint32_t>(owner[0x259] & 1), 32);
+}
+
+// isSafeToSendUmiNow (0xffffff80022152f0) returns 0 when the manager shadow has +0x304 bit0 clear,
+// or its +0x2f0 count is zero, or that count is >= byte[+0x4288] * dword[+0xf5e0]. Publishing all
+// four lets a refused start name the clause that actually failed instead of blaming the peer type.
+static void rtgSamplePeerManagerGate(ItlLLWInterface *self, void *mgr)
+{
+    if (!mgr) return;
+    uint8_t *shadow = *reinterpret_cast<uint8_t **>(reinterpret_cast<uint8_t *>(mgr) + 0x20);
+    if (!shadow) return;
+    const uint32_t gateBit = shadow[0x304] & 1;
+    const uint32_t slotCount = *reinterpret_cast<uint32_t *>(shadow + 0x2f0);
+    const uint32_t seqSlots = shadow[0x4288];
+    const uint32_t slotsMult = static_cast<uint32_t>(*reinterpret_cast<int32_t *>(shadow + 0xf5e0));
+    self->setProperty("AWDL_MgrGateBit", gateBit, 32);
+    self->setProperty("AWDL_MgrSlotCount", slotCount, 32);
+    self->setProperty("AWDL_MgrSeqSlots", seqSlots, 32);
+    self->setProperty("AWDL_MgrSlotsMult", slotsMult, 32);
+}
+
 // Ask awdl0's peer manager to schedule this companion as realtime data. The native path for
 // Continuity Camera is a realtime traffic registration; on this driver the peer/flow bookkeeping
 // that would create one is bypassed, so set the same manager flag directly. IO80211Family's
 // realTimeDataModeRequired() reads it and setScheduleState remaps Data to RealTimeData.
+// The native peer this interface samples, resolved fresh on every use. Caching it was the panic
+// in Kernel-2026-12-08-201048: once native removed the peer the cached pointer dangled, and
+// rtgSampleNativePeer read base[0x1b0] out of a freed kalloc.type0.48 chunk.
+void *ItlLLWInterface::resolveProbePeer(void *peerManager)
+{
+    if (!peerManager)
+        return nullptr;
+    if (rtgObservedPeerValid) {
+        void *hit = itlLLWFindPeer(peerManager, rtgObservedPeer);
+        if (hit)
+            return hit;
+    }
+    if (rtgRegisteredValid)
+        return itlLLWFindPeer(peerManager, rtgRegisteredMac);
+    return nullptr;
+}
+
 void ItlLLWInterface::applyRealtime(bool enable)
 {
     realtimeRequested = enable;
-    if (realtimeApplied == enable)
-        return;
+    // "Already applied" is not always a no-op: a new session changes the served peer, and the
+    // registration has to be redone for it. The equality check therefore sits below the target
+    // comparison, so a still-open llw0 can retarget instead of returning early here.
 #if defined(__IO80211_TARGET) && __IO80211_TARGET == __MAC_26_0
     static int realtimeMode = -1;
     if (realtimeMode < 0) {
@@ -238,37 +379,173 @@ void ItlLLWInterface::applyRealtime(bool enable)
         return;
     }
     llwLogSideCarState("apply-realtime", peerManager, controller);
+    // The peer whose AirDrop/pro-mode flags decide whether native enters ProMode5 is looked up
+    // independently of the served registration: a registration with a zero address never resolves
+    // to a peer, yet the UMI peer is the one we care about. Read-only lookup, refreshed each pass.
+    void *probePeer = resolveProbePeer(peerManager);
+    setProperty("AWDL_RTGProbeLookup", probePeer ? "resolve-hit" : "resolve-miss");
+    rtgSampleNativePeer(this, probePeer);
     if (enable) {
-        static uint32_t findPeerProbes;
-        if (findPeerProbes < 20) {
-            const uint8_t cameraMac[6] = {0x6a, 0x15, 0x7f, 0xb7, 0x54, 0xff};
-            void *hit = itlLLWFindPeer(peerManager, cameraMac);
-            setProperty("AWDL_RTGFindPeer", (unsigned long long)(uintptr_t)hit, 64);
-            setProperty("AWDL_RTGFindPeerProbe", findPeerProbes, 32);
-            ++findPeerProbes;
-        }
-        // Give the real traffic registration one isolated shot. It waits for the peer's AF status
-        // for up to three seconds, so it must not run on the LLW work loop. The call only happens
-        // once per loaded driver; the registration itself is the native path for Continuity Camera.
-        if (!rtgRegistrationStarted) {
-            rtgRegistrationStarted = true;
-            retain();
-            thread_call_t call = thread_call_allocate(&ItlLLWInterface::rtgRegistrationThread, this);
-            if (call) {
-                thread_call_enter(call);
-                setProperty("ItlwmLLWRealtimeState", "rtg-pending");
-                // Let the native registration own the first transition. Setting fba2/f5f4 here
-                // makes native take its "already active" path and reject the UMI.
-                return;
+        uint8_t probeMac[6];
+        char probeName[33] = {};
+        size_t probeLen = 0;
+        // Serve only what macOS registered. Nothing registered means no session yet (or one that
+        // is already over); publish() retries while realtimeRequested stays set. The registration
+        // this companion injected belonged to that peer, so it is forgotten here and the mode is
+        // dropped: a later registration — even for the same address — is a new session.
+        if (!rtgServedTarget(probeMac, probeName, sizeof(probeName), &probeLen)) {
+            if (realtimeApplied) {
+                itlLLWSetRealTimeGroupState(peerManager, false);
+                itlLLWSetDataActiveRealTimePeer(peerManager, false);
+                realtimeApplied = false;
             }
-            release();
-            rtgRegistrationStarted = false;
-        }
-        if (!rtgRegistrationDone) {
-            setProperty("ItlwmLLWRealtimeState", "rtg-pending");
+            rtgRegistrationDone = false;
+            rtgRegisteredValid = false;
+            setProperty("ItlwmLLWRealtimeState", "no-served-peer");
             return;
         }
+        static uint32_t findPeerProbes;
+        {
+            void *hit = itlLLWFindPeer(peerManager, probeMac);
+            setProperty("AWDL_RTGFindPeer", (unsigned long long)(uintptr_t)hit, 64);
+            setProperty("AWDL_RTGFindPeerProbe", findPeerProbes, 32);
+            setProperty("AWDL_RTGFindPeerTarget", "registration-peer");
+            ++findPeerProbes;
+        }
+        // Which session this is. The name survives a zero address, so the classification never
+        // depends on the registration having a usable peer address. The camera groups are RTG
+        // sessions too: they only looked like data sessions because the group never had a member.
+        char regName[33] = {};
+        itlAwdlRtName(regName, sizeof(regName));
+        const bool rtgSession = strcmp(regName, "sidecar") == 0 ||
+            strcmp(regName, "rtmode") == 0 || strcmp(regName, "ensemble") == 0 ||
+            strcmp(regName, "RemoteScreen") == 0 || strcmp(regName, "MPRemoteCamera") == 0 ||
+            strcmp(regName, "RemoteCamera") == 0 || strcmp(regName, "TVRemoteCamera") == 0 ||
+            strcmp(regName, "airplay") == 0;
+        // Sidecar and the screen/ensemble classes drive their own traffic registration. The camera
+        // groups are driven by the companion's injected one, the path whose UMI exchange has been
+        // verified, so that shot stays in place for them.
+        const bool macOwnedRegistration = strcmp(regName, "sidecar") == 0 ||
+            strcmp(regName, "rtmode") == 0 || strcmp(regName, "ensemble") == 0 ||
+            strcmp(regName, "RemoteScreen") == 0;
+        // Only a real camera session gets the injected registration. An unnamed or unrelated
+        // registration used to fall into the same path and re-inject every two seconds, and every
+        // shot flips the real-time state under a live stream — that is what took the camera
+        // picture down on 20261207. Off by default; itlawdlrtgsynth=1 brings the shot back.
+        const bool cameraSession = strcmp(regName, "MPRemoteCamera") == 0 ||
+            strcmp(regName, "RemoteCamera") == 0 || strcmp(regName, "TVRemoteCamera") == 0;
+        static int synthMode = -1;
+        if (synthMode < 0) {
+            int value = 0;
+            PE_parse_boot_argn("itlawdlrtgsynth", &value, sizeof(value));
+            synthMode = value;
+            setProperty("ItlwmLLWRtgSynthMode", synthMode, 32);
+        }
+        setProperty("ItlwmLLWRtgClassName", regName);
+        setProperty("ItlwmLLWRtgSession", rtgSession ? 1 : 0, 32);
+        setProperty("ItlwmLLWRtgMacOwned", macOwnedRegistration ? 1 : 0, 32);
+        if (!macOwnedRegistration && cameraSession && synthMode) {
+            // A new session changes the served peer (camera -> Sidecar or back). Redo the
+            // registration for it once the previous one has landed and no shot is in flight.
+            if (rtgRegisteredValid && !rtgRegistrationStarted &&
+                memcmp(probeMac, rtgRegisteredMac, sizeof(rtgRegisteredMac)) != 0)
+            {
+                // Drop the previous session's group state before registering for the new peer; the
+                // mode is re-applied once the new registration lands.
+                if (realtimeApplied) {
+                    itlLLWSetRealTimeGroupState(peerManager, false);
+                    itlLLWSetDataActiveRealTimePeer(peerManager, false);
+                    realtimeApplied = false;
+                }
+                rtgRegistrationStarted = false;
+                rtgRegistrationDone = false;
+                rtgRegisteredValid = false;
+                setProperty("AWDL_RTGSynthRetarget", 1, 32);
+            }
+            // Give the real traffic registration one isolated shot. It waits for the peer's AF status
+            // for up to three seconds, so it must not run on the LLW work loop. A failed shot retries
+            // with backoff: the served peer may only appear once macOS sends its own registration.
+            if (!rtgRegistrationStarted) {
+                const uint64_t nowUs = llwNowUs();
+                if (rtgLastAttemptUS && nowUs - rtgLastAttemptUS < 2000000ULL) {
+                    setProperty("ItlwmLLWRealtimeState", "rtg-backoff");
+                    return;
+                }
+                rtgLastAttemptUS = nowUs;
+                rtgRegistrationStarted = true;
+                retain();
+                thread_call_t call = thread_call_allocate(&ItlLLWInterface::rtgRegistrationThread, this);
+                if (call) {
+                    thread_call_enter(call);
+                    setProperty("ItlwmLLWRealtimeState", "rtg-pending");
+                    // Let the native registration own the first transition. Setting fba2/f5f4 here
+                    // makes native take its "already active" path and reject the UMI.
+                    return;
+                }
+                release();
+                rtgRegistrationStarted = false;
+            }
+            // rtgRegistrationDone is only set once the injected registration reached native
+            // successfully; until then the transition stays pending and publish() retries.
+            if (!rtgRegistrationDone) {
+                setProperty("ItlwmLLWRealtimeState", "rtg-pending");
+                return;
+            }
+            // Reaching this point means the injected registration actually reached native: flip the
+            // manager into RealTimeData mode, exactly as the verified Continuity Camera path did.
+            // The old behavior set these flags even when the registration had failed ("no-peer" still
+            // marked done), which turned the mode on with no group member and descheduled the Sidecar
+            // stream within a second of it starting. Peer confirmation stays observable on awdl0
+            // (AWDLRealTimeMode, AWDLRTGConfirmCount) but does not gate the transition.
+        }
+
+        // Promotion is only armed here. applyRealtime runs from the packet path (publish, called
+        // from wants/deliverNow, i.e. the receive side); native panics if a send is originated
+        // there ("trying to send on thread panic" @IO80211Glue.cpp:419), and it also panics when
+        // the call is handed to a thread_call. transmit() is the one context that already hands
+        // frames to native to send on the legal thread, so the group member is added there.
+        {
+            static int promoteMode = -1;
+            if (promoteMode < 0) {
+                int value = 1;
+                PE_parse_boot_argn("itlawdlrtgpromote", &value, sizeof(value));
+                promoteMode = value;
+                setProperty("ItlwmLLWRtgPromoteMode", promoteMode, 32);
+            }
+            if (promoteMode == 0) {
+                rtgPromoteArmed = false;
+                setProperty("ItlwmLLWRealtimeState", "rtg-promote-off");
+            } else if (rtgPromoted) {
+                setProperty("ItlwmLLWRealtimeState", "rtg-promoted");
+            } else {
+                rtgPromoteManager = peerManager;
+                memcpy(rtgPromoteMac, probeMac, sizeof(rtgPromoteMac));
+                // The camera registers with a zero address, so the peer to promote is the station
+                // that is actually sending to llw0, recorded by wants().
+                if (rtgPromoteMac[0] == 0 && rtgPromoteMac[1] == 0 && rtgPromoteMac[2] == 0 &&
+                    rtgPromoteMac[3] == 0 && rtgPromoteMac[4] == 0 && rtgPromoteMac[5] == 0 &&
+                    rtgObservedPeerValid)
+                {
+                    memcpy(rtgPromoteMac, rtgObservedPeer, sizeof(rtgPromoteMac));
+                    setProperty("AWDL_RTGPromoteMacSource", "observed-peer");
+                }
+                if (!rtgObservedPeerValid && rtgPromoteMac[0] == 0) {
+                    setProperty("ItlwmLLWRealtimeState", "rtg-wait-peer");
+                } else {
+                    rtgPromoteArmed = true;
+                    setProperty("ItlwmLLWRealtimeState", "rtg-armed");
+                    setProperty("AWDL_RTGPromoteStage", "armed");
+                }
+            }
+        }
+    } else {
+        // Session over: the promoted member belongs to it.
+        rtgPromoted = false;
+        rtgPromoteArmed = false;
+        rtgPromotedPeer = nullptr;
     }
+    if (realtimeApplied == enable)
+        return;
     itlLLWSetRealTimeGroupState(peerManager, enable);
     itlLLWSetDataActiveRealTimePeer(peerManager, enable);
     realtimeApplied = enable;
@@ -287,10 +564,60 @@ void ItlLLWInterface::rtgRegistrationThread(thread_call_param_t p0, thread_call_
 {
     ItlLLWInterface *self = static_cast<ItlLLWInterface *>(p0);
     if (self) {
-        self->injectRtgRegistration();
-        self->rtgRegistrationDone = true;
+        // Only a registration that actually reached native marks the attempt done. A failed shot
+        // (no peer yet, native rejection) clears the started flag so applyRealtime retries with
+        // backoff once the served peer shows up.
+        const bool ok = self->injectRtgRegistration();
+        self->rtgRegistrationDone = ok;
+        if (!ok)
+            self->rtgRegistrationStarted = false;
         self->release();
     }
+}
+
+// Runs on the controller command gate (_fCommandGate, owned by the AirportItlwm work loop). That is
+// the only context where IO80211 accepts our calls on AX200: the driver has no Apple co-processor
+// doing the sends for it, so every native message we originate has to travel on the same work loop
+// thread that already owns setInterfaceEnable / setAwdlPeerTrafficRegistration. A thread_call
+// (rtgPromoteThread earlier) and the packet path both panicked with "trying to send on thread
+// panic" @ IO80211Glue.cpp:419.
+//
+// Nothing here blocks: the peer object and its cache entry were already built on the registration
+// path, and addPeerToRealTimeGroup only writes bits and logs.
+IOReturn ItlLLWInterface::rtgPromoteGated(OSObject *, void *arg0, void *, void *, void *)
+{
+    ItlLLWInterface *self = static_cast<ItlLLWInterface *>(arg0);
+    if (!self)
+        return kIOReturnBadArgument;
+    static int roleArg = -1;
+    static int typeArg = -1;
+    if (roleArg < 0) {
+        int value = 2;
+        PE_parse_boot_argn("itlawdlrtgrole", &value, sizeof(value));
+        roleArg = value;
+        self->setProperty("ItlwmLLWRtgRole", roleArg, 32);
+    }
+    if (typeArg < 0) {
+        int value = 2;
+        PE_parse_boot_argn("itlawdlrtgtype", &value, sizeof(value));
+        typeArg = value;
+        self->setProperty("ItlwmLLWRtgType", typeArg, 32);
+    }
+    self->rtgPromoteRole = (uint32_t)roleArg;
+    self->rtgPromoteType = (uint32_t)typeArg;
+    if (self->rtgPromoteManager)
+        itlLLWSetRealTimeGroupState(self->rtgPromoteManager, true);
+    void *peer = itlAwdlPromotePeerToRtg(self->rtgPromoteManager, self->rtgPromoteMac,
+                                         self->rtgPromoteRole, self->rtgPromoteType);
+    self->setProperty("AWDL_RTGPromotePeer", (unsigned long long)(uintptr_t)peer, 64);
+    if (peer)
+        self->setProperty("AWDL_RTGPromoteStage", "promoted");
+    else
+        self->setProperty("AWDL_RTGPromoteStage", "no-peer-in-cache");
+    self->rtgPromotedPeer = peer;
+    self->rtgPromoted = peer != nullptr;
+    self->rtgPromoteStarted = false;
+    return kIOReturnSuccess;
 }
 
 // Read-only view of the native fields involved in the RTG exchange. manager+0x20 is the object
@@ -310,29 +637,64 @@ static void rtgWrite32(void *peerManager, uint32_t offset, uint32_t value)
         *reinterpret_cast<volatile uint32_t *>(base + offset) = value;
 }
 
-void ItlLLWInterface::injectRtgRegistration()
+// Read-only view of the group fields native keeps for itself (0xfb88 dword / 0xfb8c word / the 16
+// bytes around them). The UMI template copies a 14-byte group structure into TLV 0x1f; reading
+// these through the manager base is the safe source (peer objects created by the driver do not
+// have the native layout that 0x961 lives in).
+static void rtgDumpGroupFields(void *peerManager)
+{
+    uint8_t *base = *reinterpret_cast<uint8_t **>(reinterpret_cast<uint8_t *>(peerManager) + 0x20);
+    if (!base) {
+        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGGroupBase", "null");
+        return;
+    }
+    char hex[2 * 16 + 1];
+    for (int i = 0; i < 16; ++i) {
+        uint8_t byte = *reinterpret_cast<volatile uint8_t *>(base + 0xfb88 + i);
+        snprintf(hex + 2 * i, 3, "%02x", byte);
+    }
+    hex[2 * 16] = '\0';
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGGroupBytes", hex);
+    IORegistryEntry::getRegistryRoot()->setProperty(
+        "AWDL_RTGGroupDword", (unsigned long long)*reinterpret_cast<volatile uint32_t *>(base + 0xfb88), 64);
+    IORegistryEntry::getRegistryRoot()->setProperty(
+        "AWDL_RTGGroupWord", (unsigned long long)*reinterpret_cast<volatile uint16_t *>(base + 0xfb8c), 64);
+}
+
+bool ItlLLWInterface::injectRtgRegistration()
 {
     if (!parent) {
         setProperty("AWDL_RTGSynthStage", "no-parent");
-        return;
+        return false;
     }
     void *peerManager = itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent));
     if (!peerManager) {
         setProperty("AWDL_RTGSynthStage", "no-peer-manager");
-        return;
+        return false;
     }
-    const uint8_t cameraMac[6] = {0x6a, 0x15, 0x7f, 0xb7, 0x54, 0xff};
-    void *peer = itlLLWFindPeer(peerManager, cameraMac);
+    uint8_t targetMac[6];
+    char targetName[33] = {};
+    size_t targetLen = 0;
+    if (!rtgServedTarget(targetMac, targetName, sizeof(targetName), &targetLen)) {
+        setProperty("AWDL_RTGSynthStage", "no-served-peer");
+        return false;
+    }
+    setProperty("AWDL_RTGSynthTarget", "registration-peer");
+    setProperty("AWDL_RTGSynthNameLen", (uint32_t)targetLen, 32);
+    setProperty("AWDL_RTGSynthTargetName", targetName);
+    void *peer = itlLLWFindPeer(peerManager, targetMac);
     setProperty("AWDL_RTGSynthPeer", (unsigned long long)(uintptr_t)peer, 64);
     if (!peer) {
         setProperty("AWDL_RTGSynthStage", "no-peer");
-        return;
+        return false;
     }
     RtgRegistration reg = {};
     reg.version = 1;
-    memcpy(reg.addr, cameraMac, sizeof(cameraMac));
-    reg.name_len = 14;
-    memcpy(reg.name, "MPRemoteCamera", 14);
+    memcpy(reg.addr, targetMac, sizeof(targetMac));
+    if (targetLen > sizeof(reg.name))
+        targetLen = sizeof(reg.name);
+    reg.name_len = static_cast<uint32_t>(targetLen);
+    memcpy(reg.name, targetName, targetLen);
     reg.active = 1;
     // RemoteCameraState (0x40) | ContinuityRealTimeGroupState (0x1000). This is what the native
     // Continuity Camera registration carries; 0x1000 selects the realtime group path.
@@ -365,6 +727,11 @@ void ItlLLWInterface::injectRtgRegistration()
     setProperty("AWDL_RTGFba2Post200", rtgRead32(peerManager, 0xfba2), 32);
     setProperty("AWDL_RTGSynthStage", "done");
     setProperty("AWDL_RTGSynthDone", 1, 32);
+    if (result == kIOReturnSuccess) {
+        memcpy(rtgRegisteredMac, targetMac, sizeof(rtgRegisteredMac));
+        rtgRegisteredValid = true;
+    }
+    return result == kIOReturnSuccess;
 }
 
 bool ItlLLWInterface::setLinkAddress(const uint8_t *address)
@@ -681,6 +1048,18 @@ void ItlLLWInterface::publish(bool force)
     llwTrace("publish", parent ? itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent)) : nullptr, controller);
     if (realtimeRequested && !realtimeApplied)
         applyRealtime(true);
+    // The AF-age sample is time-based rather than event-based: the peer is removed on 2 s of
+    // silence, so 250 ms granularity is what makes a stall visible before it kills the session.
+    static uint64_t lastRtgSampleUS;
+    const uint64_t sampleNowUS = uptimeMicroseconds();
+    if (sampleNowUS - lastRtgSampleUS >= 250000ULL) {
+        lastRtgSampleUS = sampleNowUS;
+        void *peerManager = parent ? itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent)) : nullptr;
+        void *probePeer = resolveProbePeer(peerManager);
+        if (probePeer)
+            rtgSampleNativePeer(this, probePeer);
+        rtgSamplePeerManagerGate(this, peerManager);
+    }
     const unsigned events = txCallbacks + rxDelivered + rxFailed + rxWanted;
     if (!force && events - lastPublished < 64)
         return;
@@ -718,7 +1097,33 @@ void ItlLLWInterface::publish(bool force)
 UInt32 ItlLLWInterface::transmit(IOSkywalkPacket *const *packets, UInt32 count)
 {
     llwTrace("transmit", parent ? itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent)) : nullptr, controller);
+    // One-shot promotion, executed here on purpose: this is the thread that already hands frames
+    // to awdl0 for sending, so native's own send inside addPeerToRealTimeGroup runs in the same
+    // context it expects. The receive path and thread_call both panicked.
+    if (rtgPromoteArmed && !rtgPromoted && rtgPromoteManager) {
+        rtgPromoteArmed = false;
+        rtgPromoteStarted = true;
+        const IOReturn promoteRet = rtgPromoteGated(nullptr, this, nullptr, nullptr, nullptr);
+        setProperty("AWDL_RTGPromoteTxRet", promoteRet, 32);
+        rtgPromoteStarted = false;
+        if (rtgPromoted) {
+            setProperty("ItlwmLLWRealtimeState", "rtg-promoted");
+            rtgDumpGroupFields(rtgPromoteManager);
+            // The cached UMI was built before the group had a member; open the re-offer window so
+            // the peer receives one that already carries TLV 0x1f.
+            itlAwdlOpenUmiResendWindow();
+        }
+    }
     ++txCallbacks;
+    // Read-only sampling of the native peer group record (getRealTimeGroupData area, peer->[0x20]+0x698).
+    // It shows whether native writes the RTG TLV it receives from the peer into this record, or whether
+    // the values stay as we promoted them. Only published when the bytes actually change.
+    if ((txCallbacks % 128) == 0) {
+        void *txManager = parent ? itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent)) : nullptr;
+        void *txPeer = resolveProbePeer(txManager);
+        if (txPeer)
+            rtgSampleNativePeer(this, txPeer);
+    }
     UInt32 taken = 0;
     while (taken < count) {
         const UInt32 batch = (count - taken) < 32 ? (count - taken) : 32;
@@ -774,6 +1179,21 @@ bool ItlLLWInterface::wants(const AWDL::DataFrameView &view)
     llwTrace("wants", parent ? itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent)) : nullptr, controller);
     if (!registered)
         return false;
+    // Record who is actually streaming to llw0. The camera's traffic registration carries a zero
+    // address, so this is the peer the group has to be built around.
+    if (view.source && (view.source[0] || view.source[1] || view.source[2] ||
+                        view.source[3] || view.source[4] || view.source[5]))
+    {
+        if (memcmp(view.source, rtgObservedPeer, sizeof(rtgObservedPeer)) != 0) {
+            memcpy(rtgObservedPeer, view.source, sizeof(rtgObservedPeer));
+            char text[32];
+            snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x",
+                     view.source[0], view.source[1], view.source[2],
+                     view.source[3], view.source[4], view.source[5]);
+            setProperty("ItlwmLLWRtgObservedPeer", text);
+        }
+        rtgObservedPeerValid = true;
+    }
     noteDestination(view.ip.bytes, view.ip.length, false);
     const bool uniqueLocal = destinationClass(view.ip.bytes, view.ip.length) == 1;
     // Plain RFC 1042 frames are llw0's by definition (what Broadcom's host does); other frames follow the rule.

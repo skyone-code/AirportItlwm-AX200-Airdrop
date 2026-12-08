@@ -113,9 +113,38 @@ private:
     void noteDestination(const uint8_t *ipv6, size_t length, bool transmitted);
     void applyRealtime(bool enable);
     static void rtgRegistrationThread(thread_call_param_t p0, thread_call_param_t p1);
-    void injectRtgRegistration();
+    // IOCommandGate::Action — runs on the controller work loop, the only context IO80211 accepts
+    // our native calls from on this hardware.
+    static IOReturn rtgPromoteGated(OSObject *owner, void *arg0, void *arg1, void *arg2, void *arg3);
+    bool injectRtgRegistration();
     bool rtgRegistrationStarted = false;
     bool rtgRegistrationDone = false;
+    uint64_t rtgLastAttemptUS = 0;
+    // Set once the peer was promoted into the native real-time group (peer state bits supplied by
+    // the driver, member added by native). Cleared when the session ends.
+    bool rtgPromoted = false;
+    bool rtgPromoteStarted = false;
+    void *rtgPromotedPeer = nullptr;
+    // The camera registers with a zero address, so the peer that must enter the group is the one
+    // actually transmitting to llw0. wants() only records it; the promotion itself happens in
+    // transmit(), on the same thread that hands frames to native for sending.
+    uint8_t rtgObservedPeer[6] = {};
+    bool rtgObservedPeerValid = false;
+    bool rtgPromoteArmed = false;
+    // Promotion builds a peer object, so it runs on its own thread call: applyRealtime is also
+    // reached from the packet path (publish from wants/deliverNow), where allocating is not allowed.
+    // The native peer object is never cached: native frees it as soon as the peer is removed
+    // (2 s of silence, or Stop Failure), and a stale pointer read at +0x1b0 panics the machine
+    // (Kernel-2026-12-08-201048). Every sample resolves the peer again by address instead.
+    void *resolveProbePeer(void *peerManager);
+    void *rtgPromoteManager = nullptr;
+    uint8_t rtgPromoteMac[6] = {};
+    uint32_t rtgPromoteRole = 2;
+    uint32_t rtgPromoteType = 2;
+    // The target the last successful registration served. A new session (camera -> Sidecar or
+    // back) changes the served peer, and the registration is redone for it.
+    uint8_t rtgRegisteredMac[6] = {};
+    bool rtgRegisteredValid = false;
     void publish(bool force);
     void stage(const char *name);
     bool deliverNow(const AWDL::DataFrameView &view);

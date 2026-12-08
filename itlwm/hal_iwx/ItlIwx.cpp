@@ -5153,6 +5153,7 @@ uint32_t *channel_profile_v4, int nchan_profile)
     uint32_t ch_flags;
     int is_5ghz;
     int flags, hw_value;
+    unsigned nvm149 = 0, nvm153 = 0;
     int nchan;
     const uint8_t *nvm_channels;
 
@@ -5178,6 +5179,10 @@ uint32_t *channel_profile_v4, int nchan_profile)
             data->vht160_supported = true;
 
         hw_value = nvm_channels[ch_idx];
+        if (hw_value == 149)
+            nvm149 = ch_flags;
+        else if (hw_value == 153)
+            nvm153 = ch_flags;
         channel = &ic->ic_channels[hw_value];
         if ((ch_flags & IWX_NVM_CHANNEL_VALID) && (ch_flags & IWX_NVM_CHANNEL_GO_CONCURRENT))
             setbit(awdlCoexIrConcurrent, hw_value);
@@ -5203,7 +5208,15 @@ uint32_t *channel_profile_v4, int nchan_profile)
                 IEEE80211_CHAN_A;
         }
 
-        if (!(ch_flags & IWX_NVM_CHANNEL_ACTIVE))
+        /*
+         * LAR (Location Aware Regulatory): with LAR enabled the firmware owns the
+         * per-channel permit and the driver must not carry NVM's ACTIVE bit over as
+         * IEEE80211_CHAN_PASSIVE. Linux does exactly this (`channel->flags = 0` in the
+         * LAR branch of iwl_init_channel_map); carrying it over marks 149/153/157/161
+         * passive on a CN MCC and native then rejects them as "channel not valid".
+         * Bandwidth bits are kept: they only widen capability and never invalidate a channel.
+         */
+        if (!data->lar_enabled && !(ch_flags & IWX_NVM_CHANNEL_ACTIVE))
             channel->ic_flags |= IEEE80211_CHAN_PASSIVE;
 
         if (data->sku_cap_11n_enable)
@@ -5233,6 +5246,12 @@ uint32_t *channel_profile_v4, int nchan_profile)
             }
         }
 
+        /*
+         * DFS stays honest here even under LAR: native's isValidChannel treats
+         * the DFS bit as a hard requirement for 5 GHz AWDL/RTG operation
+         * (computed bit0 == required 0x1), so gating it on LAR only re-invalidates
+         * the very channels the listener needs.
+         */
         if (ch_flags & IWX_NVM_CHANNEL_DFS) {
             channel->ic_flags |= IEEE80211_CHAN_DFS;
         }
@@ -5249,6 +5268,12 @@ uint32_t *channel_profile_v4, int nchan_profile)
     snprintf(irc, sizeof(irc), "6=%d 44=%d 149=%d", isset(awdlCoexIrConcurrent, 6) ? 1 : 0,
              isset(awdlCoexIrConcurrent, 44) ? 1 : 0, isset(awdlCoexIrConcurrent, 149) ? 1 : 0);
     IORegistryEntry::getRegistryRoot()->setProperty("AWDL_CoexIrConcurrent", irc);
+
+    // What the map actually produced for the channels the AWDL/RTG path cares about.
+    char cflg[96];
+    snprintf(cflg, sizeof(cflg), "lar=%d 149=%x 153=%x n149=%x n153=%x", data->lar_enabled,
+             ic->ic_channels[149].ic_flags, ic->ic_channels[153].ic_flags, nvm149, nvm153);
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_ChanFlags", cflg);
 }
 
 int ItlIwx::

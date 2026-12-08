@@ -605,6 +605,7 @@ bool AirportItlwmSkywalkInterface::init(IOService *provider)
     if (!initWCL())
         return false;
 #endif
+    itlProbeGateVtable("init");
     return ret;
 }
 

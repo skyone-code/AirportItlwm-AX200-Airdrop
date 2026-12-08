@@ -313,6 +313,28 @@ extern "C" void *itlSkywalkGetPeerManager(void *interface) __asm__(
 extern const uintptr_t skyNativeAWDLPeerManagerVtable[] __asm__("__ZTV22IO80211AWDLPeerManager");
 extern "C" int itlAWDLSetPeerTrafficRegistration(void *, apple80211_awdl_peer_traffic_registration *)
     __asm__("__ZN22IO80211AWDLPeerManager30setAwdlPeerTrafficRegistrationEP41apple80211_awdl_peer_traffic_registration");
+// The real-time group API of IO80211Family (26.7.3). A peer exists in the manager's cache, carries
+// three state bits (RTG TLV present, RTG peer, role), and is then added to the group. Apple's
+// stack arrives at the same end state by parsing the peer's own RTG TLV; iOS never sends one to
+// this driver, so the bits are supplied here and native builds the member from them.
+extern "C" void *itlRtgFindPeer(void *peerManager, uint8_t *address)
+    __asm__("__ZN18IO80211PeerManager8findPeerEPh");
+extern "C" void *itlRtgCreatePeer(const uint8_t *address, void *peerManager)
+    __asm__("__ZN15IO80211AWDLPeer21withAddressAndManagerEPKhP22IO80211AWDLPeerManager");
+extern "C" void itlRtgAddPeerToCache(void *peerManager, uint8_t *address)
+    __asm__("__ZN22IO80211AWDLPeerManager14addPeerToCacheEPh");
+extern "C" void itlRtgPeerSetTlvPresent(void *peer, bool present)
+    __asm__("__ZN15IO80211AWDLPeer16setRTGTLVPresentEb");
+extern "C" void itlRtgPeerSetIsRtgPeer(void *peer, bool isPeer)
+    __asm__("__ZN15IO80211AWDLPeer10setRTGPeerEb");
+extern "C" void itlRtgPeerSetRole(void *peer, uint32_t role)
+    __asm__("__ZN15IO80211AWDLPeer20setRealTimeGroupRoleE7rtgRole");
+extern "C" void itlRtgRemovePeerFromGroup(void *peerManager, void *peer, bool disable)
+    __asm__("__ZN22IO80211AWDLPeerManager27removePeerFromRealTimeGroupEP15IO80211AWDLPeerb");
+extern "C" void itlRtgSetActiveState(void *peerManager, bool active)
+    __asm__("__ZN22IO80211AWDLPeerManager27setRealTimeGroupActiveStateEb");
+extern "C" void itlRtgAddPeerToGroup(void *peerManager, void *peer, uint32_t role, uint32_t type)
+    __asm__("__ZN22IO80211AWDLPeerManager22addPeerToRealTimeGroupEP15IO80211AWDLPeer7rtgRole11rtgPeerType");
 #if __IO80211_TARGET == __MAC_26_0
 static constexpr size_t kItlAwdlPmRxOff = 0x79c, kItlAwdlPmTxOff = 0x7b0;
 #elif __IO80211_TARGET == __MAC_15_2
@@ -405,6 +427,7 @@ IOReturn AWDLInterface::getAWDL_DEVICE_CAPABILITIES(
     bzero(data, sizeof(*data));
     data->version = APPLE80211_VERSION;
     data->count = 0x0a;
+    IOLog("AirportItlwm: AWDL getDEVICE_CAPABILITIES called #%u\n", ++awdlDevCapsQueries);
     setProperty("AWDLDeviceCapabilities", "version=10 caps=0");
     return kIOReturnSuccess;
 }
@@ -739,11 +762,69 @@ static void logRtgSideCarState(const char *tag, void *peerManager)
 // Peer currently being served by a real-time traffic registration; the receive path watches it.
 static uint8_t awdlRtPeerAddr[6];
 static bool awdlRtPeerValid;
+// The registration name macOS itself asked for ("sidecar", "MPRemoteCamera", ...); the LLW
+// companion re-injects the registration with the served peer, so it must carry the same name.
+static char awdlRtRegName[33];
+static size_t awdlRtRegNameLen;
 // Self-built real-time group state: the served peer becomes a member once it addresses a frame to
 // this interface, which is what the native status machine waits for and never receives here.
 bool awdlRtgSelfConfirmed;
 uint64_t awdlRtgLastConfirmUS;
 static uint32_t rtgConfirmCount;
+
+// After a real-time registration the group exists slightly before the peer can see it: the UMI
+// body native builds inside the registration carries TLV 0x1f with an empty group, and the RTG
+// TLV only reaches the air about a second later. This window lets the cached UMI be re-offered
+// from the sync path (the same path that sends it the first time) so the peer gets an offer that
+// matches a group it can already see. Never enters native code.
+uint64_t awdlUmiResendUntilUS;
+
+extern "C" void itlAwdlOpenUmiResendWindow(void)
+{
+    awdlUmiResendUntilUS = uptimeMicroseconds() + 4000000ULL;
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiResendWindow",
+                                                    static_cast<uint32_t>(1), 32);
+}
+
+// One ensemble start gets exactly one "peer acked" report. Every further UMI we send while the
+// session is already up is a keep-alive; answering it again rewrites [iface+0x102ac] to 2 after
+// the start path has moved past it, and then DISABLE cannot set WAIT (native refuses 2 -> 1) and
+// the teardown dies with "Stop Failure". The latch is cleared only by a new registration.
+static bool awdlUmiAckLatchDone;
+
+extern "C" void itlAwdlResetUmiAckLatch(void)
+{
+    awdlUmiAckLatchDone = false;
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiAckLatched",
+                                                    static_cast<uint32_t>(0), 32);
+}
+
+// A teardown registration is the only moment the ensemble state word may be touched. Once the
+// start ack has gone out it sits at 2 for the life of the group — that is what native's Done
+// bookkeeping expects, and writing 0 while the group is live makes the manager remove the peer
+// ("Request to remove all RTG Peers", 22:37:55). At teardown, however, native's stop path needs
+// to move it to WAIT(1), which setEnsembleUMIStatus refuses while it reads 2, so the stop dies with
+// "Stop Failure, umi: c000000" and the peer stays in the RTG. Put the word back to the idle value
+// that the fully native path would have left behind, immediately before the stop is forwarded.
+extern "C" void itlClearEnsembleStateOnTeardown(void *peerManager)
+{
+    if (!peerManager)
+        return;
+    uint8_t *base =
+        *reinterpret_cast<uint8_t **>(reinterpret_cast<uint8_t *>(peerManager) + 0x20);
+    if (base == nullptr)
+    {
+        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateBeforeClear",
+                                                        (uint32_t)0xffffffffu, 32);
+        return;
+    }
+    volatile uint32_t *ensembleState = reinterpret_cast<volatile uint32_t *>(base + 0x102ac);
+    const uint32_t before = *ensembleState;
+    if (before == 2u)
+        *ensembleState = 0u;
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateBeforeClear", before, 32);
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateAfterClear", *ensembleState, 32);
+} 
 
 // The group is live only while the served peer keeps answering. Both the advertised slot and the
 // realtime flag are derived from that, so they vanish once the registration or the peer goes away.
@@ -751,6 +832,80 @@ bool itlAwdlRtgActive(uint64_t nowUS)
 {
     return awdlRtgLastConfirmUS != 0 && nowUS > awdlRtgLastConfirmUS &&
         nowUS - awdlRtgLastConfirmUS < 4000000ULL;
+}
+
+// The peer (and the name) the latest active traffic registration asked us to serve. The LLW
+// companion reads it so its injected registration targets the live session peer — the iPad
+// during Sidecar — instead of a hardcoded address.
+bool itlAwdlRtServedPeer(uint8_t out[6], char *nameOut, size_t nameCap, size_t *nameLenOut)
+{
+    if (!awdlRtPeerValid)
+        return false;
+    memcpy(out, awdlRtPeerAddr, 6);
+    if (nameOut && nameCap) {
+        const size_t len = awdlRtRegNameLen < nameCap - 1 ? awdlRtRegNameLen : nameCap - 1;
+        memcpy(nameOut, awdlRtRegName, len);
+        nameOut[len] = 0;
+    }
+    if (nameLenOut)
+        *nameLenOut = awdlRtRegNameLen;
+    return true;
+}
+
+// The registration name alone, even when its address is zero. It is what tells the LLW companion
+// which session is being served ("sidecar" vs a camera group).
+bool itlAwdlRtName(char *out, size_t cap)
+{
+    if (!out || cap == 0 || awdlRtRegNameLen == 0)
+        return false;
+    const size_t len = awdlRtRegNameLen < cap - 1 ? awdlRtRegNameLen : cap - 1;
+    memcpy(out, awdlRtRegName, len);
+    out[len] = 0;
+    return true;
+}
+
+// The transmitter of the most recent AWDL frame addressed to this interface. The traffic
+// registration macOS sends carries a zero peer address here, so this is the only runtime source
+// for the identity an RTG session is about: the station on the other end of llw0.
+static uint8_t awdlRxPeerAddr[6];
+static uint64_t awdlRxPeerUS;
+static bool awdlRxPeerValid;
+
+bool itlAwdlRxPeer(uint8_t out[6], uint64_t maxAgeUS, uint64_t *ageUS)
+{
+    const uint64_t now = uptimeMicroseconds();
+    if (!awdlRxPeerValid || now < awdlRxPeerUS)
+        return false;
+    const uint64_t age = now - awdlRxPeerUS;
+    if (ageUS)
+        *ageUS = age;
+    if (age > maxAgeUS)
+        return false;
+    memcpy(out, awdlRxPeerAddr, sizeof(awdlRxPeerAddr));
+    return true;
+}
+
+// Put a peer into the native real-time group from the driver side. The three bits
+// startRealTimeGroupSessionWith checks are normally written by parseAWDLRealTimeGroupTLV from the
+// peer's own RTG TLV; when the peer never sends one, supplying them here leaves native with the
+// same end state and lets it build the member. Returns the promoted peer, null if it could not be
+// cached.
+// Group membership is native's own job: IO80211AWDLPeerManager::handleEnsembleTrafficReg already
+// creates the RTG id, sends the real-time UMI and adds its own sidecar peer. Anything done here runs
+// in parallel with that flow, and the duplicate membership made native report "has no RTG TLV" and
+// drop the group. So this hook only observes; the peer, the id and the membership all stay native's.
+// Group membership is native's own job: IO80211AWDLPeerManager::handleEnsembleTrafficReg already
+// creates the RTG id, sends the real-time UMI and adds its own sidecar peer. Duplicating that here
+// ran in parallel with native's flow and made it report "has no RTG TLV" and drop the group. The
+// peer, the id and the membership therefore all stay with native; this hook only reports.
+void *itlAwdlPromotePeerToRtg(void *peerManager, const uint8_t *address, uint32_t role, uint32_t type)
+{
+    (void)peerManager;
+    (void)address;
+    (void)role;
+    (void)type;
+    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGPromoteStage", "native-owned");
+    return nullptr;
 }
 
 IOReturn
@@ -788,11 +943,23 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             awdlRtgLastConfirmUS = 0;
             awdlRtgSelfConfirmed = false;
             awdlRtPeerValid = false;
+            awdlRtRegNameLen = 0;
         }
         if (data->active && addrLive)
         {
             memcpy(awdlRtPeerAddr, data->addr, sizeof(awdlRtPeerAddr));
             awdlRtPeerValid = true;
+        }
+        // The name is the session's identity and it outlives the address: on 26.7.3 every
+        // registration arrives with addr = 00:00:00:00:00:00 (and the active word reads zero
+        // too), so hanging the name off the address test threw it away and left the LLW
+        // companion classifiying an unnamed session. Same validity rule as the IOCTL path:
+        // 0 < name_len <= name buffer.
+        if (data->name_len > 0 && data->name_len <= sizeof(data->name)) {
+            const size_t len = data->name_len <= 32 ? data->name_len : 32;
+            memcpy(awdlRtRegName, data->name, len);
+            awdlRtRegName[len] = 0;
+            awdlRtRegNameLen = len;
         }
         setProperty("AWDL_RTGNameActual", name);
         setProperty("AWDL_RTGActiveActual", data->active, 32);
@@ -809,12 +976,101 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             snprintf(key, sizeof(key), "AWDL_RTG%uVersion", callIndex);
             setProperty(key, data->version, 32);
         }
+        // Native reads the registration's reserved2 dword (struct offset 0xac) as the UMI
+        // option mask the ensemble start has to see echoed by the peer, and logs
+        // "waiting for UMIStatus umi: <mask>" when the echo never arrives. macOS sends
+        // Set(hint=40) then Set(hint=0) before the Clear and each carries a different
+        // mask, so keeping only the last registration hides the Set values. Record all
+        // three reserved2 words per call in a 4-slot ring for read-only diagnosis.
+        uint32_t umiOpt0 = 0, umiOpt1 = 0, umiOpt2 = 0;
+        memcpy(&umiOpt0, data->reserved2 + 0, sizeof(umiOpt0));
+        memcpy(&umiOpt1, data->reserved2 + 4, sizeof(umiOpt1));
+        memcpy(&umiOpt2, data->reserved2 + 8, sizeof(umiOpt2));
+        setProperty("AWDL_RTGUmiOpt", umiOpt0, 32);
+        setProperty("AWDL_RTGUmiOpt2", umiOpt1, 32);
+        setProperty("AWDL_RTGUmiOpt3", umiOpt2, 32);
+        {
+            char key[24];
+            char value[112];
+            const unsigned slot = callIndex % 4;
+            snprintf(key, sizeof(key), "AWDL_RTGHist%u", slot);
+            snprintf(value, sizeof(value), "i=%u n=%s a=%u u=%08x u2=%08x u3=%08x",
+                     callIndex, name, data->active, umiOpt0, umiOpt1, umiOpt2);
+            setProperty(key, value);
+        }
     }
     void *peerManager = itlSkywalkGetPeerManager(
         static_cast<IO80211SkywalkInterface *>(this));
     if (peerManager == nullptr) {
         setProperty("AWDL_RTGTrafficManager", "not-published");
         return kIOReturnNotReady;
+    }
+    // The peer this registration is for. macOS hands the driver addr = 00:00:00:00:00:00 (seen on
+    // 26.7.3) — or, when it is filled in, an address that is not in the peer cache. Native resolves
+    // the peer by findPeer(addr), so either way the registration is rejected before any group work.
+    // The address is a runtime fact only the receive path has: the station that addresses its AF
+    // frames to this interface. It is stamped in only when the caller's address does not resolve,
+    // so a live camera registration keeps the address macOS chose.
+    if (data->active) {
+        void *peer = itlRtgFindPeer(peerManager, data->addr);
+        if (peer == nullptr) {
+            uint8_t peerAddr[6];
+            uint64_t ageUS = 0;
+            if (itlAwdlRxPeer(peerAddr, 30000000ULL, &ageUS) &&
+                memcmp(peerAddr, data->addr, sizeof(peerAddr)) != 0)
+            {
+                memcpy(data->addr, peerAddr, sizeof(peerAddr));
+                setProperty("AWDL_RTGAddrSource", "rx-peer");
+                setProperty("AWDL_RTGRxPeerAgeUS", ageUS, 64);
+                peer = itlRtgFindPeer(peerManager, data->addr);
+            } else {
+                setProperty("AWDL_RTGAddrSource", "caller-unresolved");
+            }
+        } else {
+            setProperty("AWDL_RTGAddrSource", "caller");
+        }
+        // That address is the key of the native peer cache: a peer that was never cached cannot be
+        // resolved, so it is created here before native looks it up.
+        if (peer == nullptr) {
+            void *created = itlRtgCreatePeer(data->addr, peerManager);
+            setProperty("AWDL_RTGPeerCreated", (unsigned long long)(uintptr_t)created, 64);
+            itlRtgAddPeerToCache(peerManager, data->addr);
+            peer = itlRtgFindPeer(peerManager, data->addr);
+        }
+        setProperty("AWDL_RTGNativePeer", (unsigned long long)(uintptr_t)peer, 64);
+    } else {
+        // A Clear carries the same unresolved address the Set did, so native's findPeer misses and
+        // the teardown is refused (result != kIOReturnSuccess). The registration then stays "done"
+        // in IO80211 and the far end never issues a new Set. Resolve the same address the Set path
+        // resolves, in the same order.
+        const bool addrZero = !(data->addr[0] | data->addr[1] | data->addr[2] |
+                                data->addr[3] | data->addr[4] | data->addr[5]);
+        if (addrZero && awdlRtPeerValid)
+        {
+            memcpy(data->addr, awdlRtPeerAddr, sizeof(awdlRtPeerAddr));
+            setProperty("AWDL_RTGAddrSource", "stored-peer");
+        }
+        else if (addrZero || itlRtgFindPeer(peerManager, data->addr) == nullptr)
+        {
+            uint8_t peerAddr[6];
+            uint64_t ageUS = 0;
+            if (itlAwdlRxPeer(peerAddr, 30000000ULL, &ageUS))
+            {
+                memcpy(data->addr, peerAddr, sizeof(peerAddr));
+                setProperty("AWDL_RTGAddrSource", "rx-peer");
+                setProperty("AWDL_RTGRxPeerAgeUS", ageUS, 64);
+            }
+            else
+            {
+                setProperty("AWDL_RTGAddrSource", "inactive");
+            }
+        }
+        else
+        {
+            setProperty("AWDL_RTGAddrSource", "caller");
+        }
+        void *clearPeer = itlRtgFindPeer(peerManager, data->addr);
+        setProperty("AWDL_RTGClearPeer", (unsigned long long)(uintptr_t)clearPeer, 64);
     }
     // IO80211 hands the driver a zero-initialized registration (version 0) and
     // Apple's own driver stamps the native version before forwarding it to the
@@ -836,17 +1092,53 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
     setProperty("AWDL_RTGLastName", data->name);
     setProperty("AWDL_RTGLastLen", data->name_len, 32);
     setProperty("AWDL_RTGLastActive", data->active, 32);
-    // There are only two RTG channels here: sidecar has its own, every other
-    // registration shares the direct ensemble channel. Match native dispatch by
-    // name; the active flag in this struct is not what native uses.
-    const bool sidecarRegistration =
-        data->name_len == 7 && memcmp(data->name, "sidecar", 7) == 0;
-    if (!sidecarRegistration) {
-        itlLLWSetRealTimeGroupState(peerManager, true);
-        setProperty("AWDL_RTGRealtimePre", 1, 32);
-    }
     logRtgSideCarState("before", peerManager);
-    const int result = itlAWDLSetPeerTrafficRegistration(peerManager, data);
+    // This virtual is the firmware half of the request only. Disassembly of 26.7.3:
+    //  - the userspace entry (__ZL33setAWDL_PEER_TRAFFIC_REGISTRATION..., 0xffffff800228e759)
+    //    calls IO80211AWDLPeerManager::setAwdlPeerTrafficRegistration (0x220e652) itself;
+    //  - notifyRealTimeModeOnOff (0x21f6f40) calls apple80211RouteInternal(cmd, 164, iface, reg),
+    //    whose handler (apple80211setAWDL_PEER_TRAFFIC_REGISTRATION, 0x226e07c) forwards straight
+    //    to this virtual, so the manager can hand the real-time on/off to the driver.
+    // Calling the manager here therefore re-entered it from inside its own notify path: the
+    // nested call ran against a half-built group, returned an error, notifyRealTimeModeOnOff
+    // aborted, addPeerToRealTimeGroup returned kIOReturnNoDevice and
+    // startRealTimeGroupSessionWith rewrote that to kIOReturnIOError. That is the chain that
+    // keeps [iface+0x3f32] at 0, leaves the ensemble UMIStatus unanswered and lets the 5 s
+    // watchdog remove the peer. Apple's driver only applies the real-time state and reports
+    // the interface capable; the manager's own registration path does the group work.
+    if (data->active)
+    {
+        itlLLWSetRealTimeGroupState(peerManager, true);
+        // Reset on enable, not on teardown (18:12 build). A session re-registers several times,
+        // and the group only forms while this one registration runs; the teardown-side reset fired
+        // with no registration in flight and posted a stray answer (18:25:41). Clearing here
+        // instead leaves the disarmed state between sessions.
+        itlAwdlResetUmiAckLatch();
+    }
+    else
+    {
+        itlClearEnsembleStateOnTeardown(peerManager);
+        // A reopen is not a reboot: this boot may build the group several times, and each start
+        // needs its own answer. The latch is therefore per-registration, not per-boot — reset it
+        // here as well, together with the ack window, so the teardown-side reset cannot answer a
+        // request left over from the group being torn down (the stray answer at 18:25:41) while
+        // the next start still gets exactly one ack.
+        IOLockLock(configurationLock);
+        umiAckUntilUS = 0;
+        IOLockUnlock(configurationLock);
+        __atomic_store_n(&umiAckPendingValid, false, __ATOMIC_SEQ_CST);
+        itlAwdlResetUmiAckLatch();
+        itlLLWSetRealTimeGroupState(peerManager, false);
+    }
+    const int result = kIOReturnSuccess;
+    // Open the re-offer window so the cached UMI is sent again once the group is on the air.
+    if (data->active) {
+        awdlUmiResendUntilUS = uptimeMicroseconds() + 4000000ULL;
+        setProperty("AWDLUmiResendWindow", static_cast<uint32_t>(1), 32);
+    } else {
+        awdlUmiResendUntilUS = 0;
+        setProperty("AWDLUmiResendWindow", static_cast<uint32_t>(0), 32);
+    }
     logRtgSideCarState("after", peerManager);
     data->version = callerVersion;
     setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32);
@@ -866,6 +1158,23 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             const int rollbackResult =
                 itlAWDLSetPeerTrafficRegistration(peerManager, &rollback);
             setProperty("AWDL_RTGRollbackResult", static_cast<uint32_t>(rollbackResult), 32);
+            if (rollbackResult != kIOReturnSuccess)
+            {
+                // The registration entry refuses this Clear, so drive the two states it owns
+                // directly: the group's active flag and the peer's membership. Without this the
+                // manager keeps believing the group is live and the next camera open skips its
+                // registration, exactly the stuck state the camera path was showing.
+                void *clearPeer = itlRtgFindPeer(peerManager, data->addr);
+                setProperty("AWDL_RTGClearPeer2", (unsigned long long)(uintptr_t)clearPeer, 64);
+                if (clearPeer != nullptr)
+                {
+                    itlRtgRemovePeerFromGroup(peerManager, clearPeer, false);
+                    setProperty("AWDL_RTGRollbackRemove", 1, 32);
+                }
+                itlRtgSetActiveState(peerManager, false);
+                setProperty("AWDL_RTGRollbackActiveOff", 1, 32);
+                itlLLWSetRealTimeGroupState(peerManager, false);
+            }
         }
         return static_cast<IOReturn>(result);
     }
@@ -1289,6 +1598,22 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
                  localFrameAddress[3], localFrameAddress[4], localFrameAddress[5]);
         setProperty("AWDLUmiLocal", selfText, 24);
     }
+    // Read-only: the real-time-group TLV exactly as the peer manager built it. TLV 0x1f is
+    // assembled from the peer's cached group state, so the question is whether that cache is
+    // populated at the moment macOS hands the body over. Nothing here rewrites the frame.
+    setProperty("AWDLUmiOpt16", (uint32_t)options, 32);
+    for (size_t tlvOff = 0; tlvOff + 20 <= length; ++tlvOff)
+    {
+        if (local[tlvOff] != 0x1f || local[tlvOff + 1] != 0x11 || local[tlvOff + 2] != 0)
+            continue;
+        char tlvHex[3 * 17 + 1];
+        for (size_t i = 0; i < 17; ++i)
+            snprintf(tlvHex + 3 * i, 4, "%02x ", local[tlvOff + 3 + i]);
+        tlvHex[3 * 17] = '\0';
+        setProperty("AWDLUmi1f", tlvHex);
+        setProperty("AWDLUmi1fOff", (uint32_t)tlvOff, 32);
+        break;
+    }
     if (options & 8)
         ++umiOnDwell;
     IOLockLock(configurationLock);
@@ -1329,15 +1654,19 @@ bool AWDLInterface::reofferUnicastMI(uint64_t nowUS)
     static uint64_t lastOfferUS;
     if (!configurationLock)
         return false;
+    // Inside the post-registration window the offer is re-sent even while the peer keeps confirming,
+    // because the first body was built before the group existed. Outside it the old rule stands.
+    const bool forced = awdlUmiResendUntilUS && nowUS < awdlUmiResendUntilUS;
     // The far end only joins after it has seen the offer more than once; macOS asks exactly once,
     // and the single pass is dropped if the peer misses that availability window.
-    if (awdlRtgLastConfirmUS && nowUS > awdlRtgLastConfirmUS &&
+    if (!forced && awdlRtgLastConfirmUS && nowUS > awdlRtgLastConfirmUS &&
         nowUS - awdlRtgLastConfirmUS < 800000ULL)
         return false;
     IOLockLock(configurationLock);
     const size_t length = umiCacheLength;
-    if (length == 0 || nowUS <= umiCacheAtUS || nowUS - umiCacheAtUS > 3000000ULL ||
-        (lastOfferUS && nowUS - lastOfferUS < 120000ULL))
+    if (length == 0 || nowUS <= umiCacheAtUS ||
+        (!forced && nowUS - umiCacheAtUS > 3000000ULL) ||
+        (lastOfferUS && nowUS - lastOfferUS < (forced ? 150000ULL : 120000ULL)))
     {
         IOLockUnlock(configurationLock);
         return false;
@@ -1402,6 +1731,93 @@ bool AWDLInterface::takeUnicastMI(uint8_t *output, size_t capacity, size_t *writ
 void AWDLInterface::noteUnicastMISent()
 {
     ++umiSent;
+    // The peer answers within its own availability window, so remember who this one went to;
+    // the first frame that arrives from that peer is its answer. -itlawdlafackoff turns the
+    // report off, since it is the one change here that talks to io80211 about a live session.
+    static int ackEnabled = -1;
+    if (ackEnabled < 0)
+    {
+        char none[8];
+        ackEnabled = PE_parse_boot_argn("-itlawdlafackoff", none, sizeof(none)) ? 0 : 1;
+    }
+    if (ackEnabled && configurationLock && !awdlUmiAckLatchDone)
+    {
+        IOLockLock(configurationLock);
+        memcpy(umiAckPeer, umiPeer, sizeof(umiAckPeer));
+        // 700 ms, as in the 18:12 build that did form the group (RTG size 1, peer TLV flags 0x40).
+        // The peer answers inside its own availability window, i.e. well under half a second.
+        umiAckUntilUS = uptimeMicroseconds() + 700000ULL;
+        IOLockUnlock(configurationLock);
+    }
+    publishUnicastMI();
+}
+
+void AWDLInterface::noteUnicastMIAck(const uint8_t mac[6])
+{
+    if (!mac)
+        return;
+    static int ackEnabled = -1;
+    if (ackEnabled < 0)
+    {
+        char none[8];
+        ackEnabled = PE_parse_boot_argn("-itlawdlafackoff", none, sizeof(none)) ? 0 : 1;
+    }
+    if (!ackEnabled || !configurationLock)
+        return;
+    bool armed;
+    {
+        IOLockLock(configurationLock);
+        const uint64_t nowUS = uptimeMicroseconds();
+        armed = umiAckUntilUS && nowUS <= umiAckUntilUS && AWDL::sameAddress(mac, umiAckPeer);
+        // One answer per send: a second frame from the same peer is a sync frame, not another ack.
+        if (armed)
+            umiAckUntilUS = 0;
+        IOLockUnlock(configurationLock);
+    }
+    if (!armed)
+        return;
+    // This runs in the receive interrupt: io80211's peer manager dispatches work onto a kernel
+    // thread and panics when it is reached from here (IO80211Glue.cpp:419, "trying to send on
+    // thread", 2026-12-08 17:58). Only record the answer; the AW-slot builder reports it from
+    // the work loop, the same context that already posts the peer-cache event.
+    IOLockLock(configurationLock);
+    memcpy(umiAckPending, mac, sizeof(umiAckPending));
+    IOLockUnlock(configurationLock);
+    __atomic_store_n(&umiAckPendingValid, true, __ATOMIC_SEQ_CST);
+}
+
+void AWDLInterface::postPendingUnicastMIAck()
+{
+    if (!__atomic_exchange_n(&umiAckPendingValid, false, __ATOMIC_SEQ_CST))
+        return;
+    // Latch before reporting: from here on this registration may not produce another answer, so
+    // no keep-alive send can re-arm the window.
+    awdlUmiAckLatchDone = true;
+    uint8_t mac[6] = {};
+    {
+        IOLockLock(configurationLock);
+        memcpy(mac, umiAckPending, sizeof(mac));
+        IOLockUnlock(configurationLock);
+    }
+    // The peer manager reads the peer's MAC first and then this byte: zero means the peer
+    // acknowledged the unicast MI, anything else makes it drop the group as a failed start.
+    constexpr unsigned kUnicastAfStatusEvent = 69;
+    uint8_t status[7] = {};
+    memcpy(status, mac, sizeof(status) - 1);
+    reportDataPathEvents(kUnicastAfStatusEvent, status, sizeof(status), false);
+    {
+        IOLockLock(configurationLock);
+        const unsigned posted = ++umiAckPosts;
+        IOLockUnlock(configurationLock);
+        setProperty("AWDLAfAckPosts", posted, 32);
+        IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiAckLatched",
+                                                        static_cast<uint32_t>(1), 32);
+    }
+    // 2026-12-08 later: clearing the ensemble state word here was wrong — the group did form
+    // ("Done with traffic registration") and then native tore it down 2 s later ("Request to
+    // remove all RTG Peers"), because its own Done bookkeeping expects the word to stay at 2 for
+    // the life of the group. The clear now happens only when a teardown registration arrives
+    // (see itlClearEnsembleStateOnTeardown), so a live session never sees it move.
     publishUnicastMI();
 }
 
@@ -1409,8 +1825,9 @@ void AWDLInterface::publishUnicastMI()
 {
     char text[160];
     snprintf(text, sizeof(text),
-             "requests %u rejected %u replaced %u sent %u stale %u build-failed %u on-dwell %u",
-             umiRequests, umiRejected, umiReplaced, umiSent, umiStale, umiBuildFailed, umiOnDwell);
+             "requests %u rejected %u replaced %u sent %u acked %u stale %u build-failed %u on-dwell %u",
+             umiRequests, umiRejected, umiReplaced, umiSent, umiAckPosts, umiStale, umiBuildFailed,
+             umiOnDwell);
     setProperty("AWDLUmi", text);
 }
 
@@ -2010,6 +2427,15 @@ IOReturn AWDLInterface::receiveManagementFrame(IO80211Controller *controller,
         {
             ++rxReplies;
             setProperty("AWDLMgmtRxReplySeen", rxReplies, 32);
+            // The transmitter of a frame addressed to this interface is the station an RTG
+            // session is for (the iPad during Sidecar). macOS's registration arrives with a zero
+            // peer address, so this is the identity the peer cache and the group are keyed on.
+            if (memcmp(frame + 10, localFrameAddress, 6) != 0)
+            {
+                memcpy(awdlRxPeerAddr, frame + 10, sizeof(awdlRxPeerAddr));
+                awdlRxPeerUS = uptimeMicroseconds();
+                awdlRxPeerValid = true;
+            }
             // Self-built real-time group: a frame the served peer addresses to this interface is its
             // confirmation, so mark the entry here instead of waiting on the native status machine.
             if (memcmp(frame + 10, umiPeer, 6) == 0)
@@ -3099,6 +3525,9 @@ IOReturn AirportItlwm::receiveAWDLActionFrame(mbuf_t packet, size_t frameLength,
     auto *interface = static_cast<AWDLInterface *>(fAWDLInterface);
     interface->retain();
     ++awdlManagementActive;
+    // -itlawdlafack: a frame from the peer that owes us an answer to a unicast MI is that answer,
+    // so report it before the frame itself reaches io80211 (address 2 is the transmitter).
+    interface->noteUnicastMIAck(static_cast<const uint8_t *>(mbuf_data(packet)) + 10);
     const auto result = interface->receiveManagementFrame(
         this, static_cast<const uint8_t *>(mbuf_data(packet)), frameLength, channel, rssi);
     if (result != kIOReturnSuccess)
@@ -3159,6 +3588,9 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     }
     auto *interface = static_cast<AWDLInterface *>(fAWDLInterface);
     interface->retain();
+    // Report any unicast-MI answer recorded by the receive path. This builder runs in the work
+    // loop, which is where io80211 expects to be called back from.
+    interface->postPendingUnicastMIAck();
     const auto status = interface->copyFrameConfiguration(snapshot);
     if (status != kIOReturnSuccess)
     {

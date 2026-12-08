@@ -54,6 +54,15 @@ public:
                        uint8_t peer[6], uint64_t nowUS,
                        const uint8_t *execSlots = nullptr);
     void noteUnicastMISent();
+    // -itlawdlafack: a frame just arrived from a peer we sent a unicast MI to, so tell io80211
+    // the peer answered it. Broadcom's driver reports that as APPLE80211 message 69 with the
+    // peer's MAC and an ack byte; IO80211AWDLPeerManager::processUnicastAfStatus is the only
+    // writer of the UMI status word it then reads (2 = start accepted). Without the report,
+    // handleEnsembleTrafficReg waits out its three seconds and every Ensemble start fails.
+    void noteUnicastMIAck(const uint8_t mac[6]);
+    // Reports that answer to io80211. Must run in the work loop: the peer manager dispatches
+    // onto a kernel thread and panics if that happens in the receive interrupt.
+    void postPendingUnicastMIAck();
 
     // Convert the oldest queued frame into caller-owned storage. Frames for
     // holdPayloadFor (and every peer in holdList) park instead of blocking all.
@@ -451,6 +460,14 @@ private:
     uint64_t umiAtUS = 0;
     unsigned umiRequests = 0, umiRejected = 0, umiReplaced = 0, umiSent = 0,
              umiStale = 0, umiBuildFailed = 0, umiOnDwell = 0;
+    // -itlawdlafack: who the last unicast MI went to and how long its answer is still expected.
+    // Arming on send and disarming on the first frame from that peer keeps the report one-to-one
+    // with an actual exchange instead of firing on every sync frame the peer emits.
+    uint8_t umiAckPeer[6] = {};
+    uint64_t umiAckUntilUS = 0;
+    uint8_t umiAckPending[6] = {};
+    volatile bool umiAckPendingValid = false;
+    unsigned umiAckPosts = 0;
 
     uint32_t afTxModeValue = 0;
     AWDLRequestedValue<apple80211_ssid_data> requestedSSID;
@@ -490,6 +507,7 @@ private:
     IOReturn storeRequested(AWDLRequestedValue<T> &slot, const T *data,
                             const char *name)
     {
+        IOLog("AirportItlwm: AWDL set %s #%u\n", name, ++awdlSetterCalls);
         IOLock *gate = configurationLock;
         if (gate == nullptr)
             return kIOReturnNotReady;
@@ -571,9 +589,14 @@ private:
 
     IOReturn unsupported(const char *operation)
     {
+        IOLog("AirportItlwm: AWDL refused %s #%u\n", operation, ++awdlRefusedCalls);
         setProperty("AWDLLastUnsupported", operation);
         return kIOReturnUnsupported;
     }
+
+    uint32_t awdlSetterCalls = 0;
+    uint32_t awdlRefusedCalls = 0;
+    uint32_t awdlDevCapsQueries = 0;
 };
 
 #undef AWDL_UNSUPPORTED_GETTER

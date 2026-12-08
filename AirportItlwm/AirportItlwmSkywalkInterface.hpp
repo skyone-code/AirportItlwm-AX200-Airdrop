@@ -318,6 +318,27 @@ class AirportItlwmSkywalkInterface : public IO80211InfraProtocol
     {
         return kIOReturnUnsupported;
     }
+    // DEBUG ONLY: dump the pointers that answer the generic capability query. Native
+    // asks vtable[+0xcc8] "do you support cmd N" before every extended setter, and a
+    // non-zero answer makes it bail out before this driver is ever called. Logging the
+    // slot lets us tell whether the verdict comes from this kext or from IO80211Family's
+    // own chip profile.
+    void itlProbeGateVtable(const char *where)
+    {
+        void **vt = *reinterpret_cast<void ***>(this);
+        char line[256];
+        snprintf(line, sizeof(line),
+                 "%s self=%p vt=%p slot_cc8=%p slot_1128=%p slot_14a8=%p cls=%s",
+                 where, static_cast<void *>(this), static_cast<void *>(vt),
+                 vt[0xcc8 / 8], vt[0x1128 / 8], vt[0x14a8 / 8],
+                 getMetaClass()->getClassName());
+        IOLog("AirportItlwm: gate probe %s\n", line);
+        IORegistryEntry::getRegistryRoot()->setProperty("ItlwmGateProbe", line);
+    }
+    // Original upstream behaviour: this card has no same-device-broadcast mode, so the request is
+    // refused outright. The temporary "accept + dump payload" experiment is withdrawn; the run
+    // captured in /tmp/s4.log never called this hook at all (0 hits), so the SDB field in the
+    // peer-manager log cannot have come from here.
     IOReturn setSDB_ENABLE(apple80211_sdb_enable *) override
     {
         return kIOReturnUnsupported;

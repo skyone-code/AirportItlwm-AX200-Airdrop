@@ -328,6 +328,26 @@ getCHANNELS_INFO(OSObject *object, struct apple80211_channels_info *data)
     snprintf(last, sizeof(last), "#%u 6=%c 36=%c 44=%c 149=%c", ++queries, state(6), state(36), state(44),
              state(149));
     setProperty("ItlwmChannelsInfoVirtualLast", last);
+    // Diagnostic (#22): dump every parallel field this table exports for the infra channel (153) and
+    // the AWDL master channel (149), so IO80211's "flags (0x1) not match properties (0x1a)" verdict
+    // can be attributed to one specific array instead of guessed. Arrays are indexed by slot, not by
+    // channel number.
+    static uint32_t probeCalls;
+    char probe[192];
+    size_t used = snprintf(probe, sizeof(probe), "#%u n=%u", ++probeCalls, data->num_chan_specs);
+    for (uint16_t i = 0; i < data->num_chan_specs; ++i) {
+        const uint8_t ch = data->chan_num[i];
+        if (ch != 149 && ch != 153)
+            continue;
+        if (used + 56 >= sizeof(probe))
+            break;
+        used += snprintf(probe + used, sizeof(probe) - used,
+                         " ch%u@%u spec=%x rd=%u ps=%u 40=%u 80=%u z=%u pc=%x bm=%x", ch, i,
+                         data->chan_spec[i], data->radar_dfs[i], data->passive[i],
+                         data->support_40Mhz[i], data->support_80Mhz[i], data->z[i],
+                         data->per_chan[i], data->chan_bitmap[i]);
+    }
+    setProperty("ItlwmChannelsInfoProbe", probe);
     return kIOReturnSuccess;
 }
 

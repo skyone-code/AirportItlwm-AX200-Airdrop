@@ -11,3 +11,7 @@ MacKernelSDK
 include/FwBinary.cpp
 .DS_Store
 *.log
+
+# 过程备份（不入库）
+*.cpp.bak
+.revert-snapshots/

@@ -98,8 +98,8 @@
 awdl0 起来后，wifip2pd 会请求再建一个低延迟接口（请求 293，`COMPANION_SKYWALK_IF_CREATE`）。实现按 Apple 的建法：role 2、父接口 awdl0、BSD 前缀 `llw`，注册成 Skywalk 以太网接口。
 
 - 空口没有低延迟模式：llw0 发出的帧直接进 awdl0 的发送环，和 awdl0 用同一组 peer；收方向在帧上分拣，模拟 Apple 由固件做的判断
-- 互通相机接在这条路径上：以 `MPRemoteCamera` 的名义做一次 realtime traffic registration（`0x40 | 0x1000`，后者选 realtime group），注册成功后媒体流走 llw0
-- 随航走同一个入口，尚未实测
+- 互通相机与随航共用这个入口：目标 peer 和注册名都取自 macOS 自己发出的 traffic registration（相机是 `MPRemoteCamera`，随航是 `sidecar`），驱动按同名、同地址再注入一次（`0x40 | 0x1000`，后者选 realtime group），注入成功后才把 peer manager 切到 realtime 数据模式。没有硬编码 peer；macOS 没注册时实时模式保持关闭，会话切换（相机 ↔ 随航）会为新 peer 重新注册
+- 随航尚待实测
 
 ## 与 macOS 的原生接线
 
