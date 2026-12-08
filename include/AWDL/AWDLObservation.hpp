@@ -496,6 +496,33 @@ struct PeerSlots {
     uint8_t other;
 };
 
+// The slot table is [count][format][0][3][0xff][0xff] followed by count pairs of
+// (flags, channel); with format 1 the channel is the second byte, with format 3 the
+// first one carries the channel and the second the operating class. The older reader
+// walked a fixed 16 entries and took the flags byte, which made the published histogram
+// report the flags word as a channel (that is where "ch149 2, other 14" came from).
+inline unsigned peerSlotCount(const uint8_t *frame, size_t length)
+{
+    if (!frame || length < 40)
+        return 0;
+    size_t offset = 40;
+    uint8_t type = 0;
+    const uint8_t *value = nullptr;
+    size_t body = 0;
+    while (observation_detail::tlvAt(frame, length, offset, type, value, body)) {
+        if (type == 18) {
+            const unsigned count = static_cast<unsigned>(value[0]) + 1;
+            if (value[1] != 1 && value[1] != 3)
+                return 0;
+            if (body < 6 + 2 * count)
+                return 0;
+            return count <= 16 ? count : 0;
+        }
+        offset += 3 + body;
+    }
+    return 0;
+}
+
 inline bool peerSlotsFromAction(const uint8_t *frame, size_t length,
                                 PeerSlots *out)
 {
@@ -508,13 +535,23 @@ inline bool peerSlotsFromAction(const uint8_t *frame, size_t length,
     size_t body = 0;
     while (observation_detail::tlvAt(frame, length, offset, type, value, body)) {
         if (type == 18) {
-            if (body < (6 + 32))
+            const unsigned count = static_cast<unsigned>(value[0]) + 1;
+            if (value[1] != 1 && value[1] != 3)
+                return false;
+            if (count == 0 || count > 16 || body < 6 + 2 * count)
                 return false;
 
             uint8_t buckets[6] = {0, 0, 0, 0, 0, 0};
             const uint8_t *slotBytes = value + 6;
-            for (unsigned index = 0; index < 16; ++index) {
-                switch (slotBytes[2 * index]) {
+            for (unsigned index = 0; index < count; ++index) {
+                const uint8_t first = slotBytes[2 * index];
+                const uint8_t second = slotBytes[2 * index + 1];
+                if (first == 0xff && second == 0xff) {
+                    ++buckets[5];          // entry not in use, announced as ff ff
+                    continue;
+                }
+                const uint8_t channel = value[1] == 1 ? second : first;
+                switch (channel) {
                 case 6:
                     ++buckets[0];
                     break;

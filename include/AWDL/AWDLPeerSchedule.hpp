@@ -29,6 +29,7 @@ struct PeerSyncInfo {
     uint16_t awExtTU;
     uint16_t awCommonTU;
     uint8_t presenceMode;
+    uint8_t slots;   // entries the peer actually announced (value[0] + 1)
 };
 
 namespace peer_schedule_detail {
@@ -50,9 +51,9 @@ inline bool channelClassValid(uint8_t channel, uint8_t opClass)
     return opClass >= 115 && opClass <= 130;
 }
 
-inline uint32_t sequenceIndex(uint32_t eaw, uint8_t offset)
+inline uint32_t sequenceIndex(uint32_t eaw, uint8_t offset, unsigned slots)
 {
-    return (eaw + offset) % kPeerSeqEntries;
+    return (eaw + offset) % (slots == 0 ? kPeerSeqEntries : slots);
 }
 
 }  // namespace peer_schedule_detail
@@ -105,9 +106,13 @@ inline bool peerSyncFromAction(const uint8_t *frame, size_t length,
         case 18: {
             if (haveSequence)
                 return false;
-            if (valueBytes < 6 + 2 * kPeerSeqEntries)
+            // The entry count is the peer's own value[0] + 1, not a fixed 16. An iPhone announces
+            // 12 entries, a Mac 16; rejecting anything but 16 dropped the phone's whole slot table
+            // and left PeerSchedule permanently invalid.
+            const unsigned count = static_cast<unsigned>(value[0]) + 1;
+            if (count == 0 || count > kPeerSeqEntries)
                 return false;
-            if (value[0] != static_cast<uint8_t>(kPeerSeqEntries - 1))
+            if (valueBytes < 6 + 2 * count)
                 return false;
             if (value[1] != 1 && value[1] != 3)
                 return false;
@@ -115,7 +120,7 @@ inline bool peerSyncFromAction(const uint8_t *frame, size_t length,
                 value[4] != 0xff || value[5] != 0xff)
                 return false;
 
-            for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+            for (unsigned slot = 0; slot < count; ++slot) {
                 const uint8_t low = value[6 + 2 * slot];
                 const uint8_t high = value[7 + 2 * slot];
                 if (low == 0xff && high == 0xff)
@@ -136,6 +141,7 @@ inline bool peerSyncFromAction(const uint8_t *frame, size_t length,
                 parsed.channels[slot] = channel;
             }
 
+            parsed.slots = static_cast<uint8_t>(count);
             haveSequence = true;
             if (badSequence != nullptr)
                 *badSequence = false;
@@ -162,6 +168,7 @@ struct PeerSchedule {
     uint64_t eawUS;
     uint32_t anchorEaw;
     uint8_t channels[kPeerSeqEntries];
+    uint8_t slots;          // entries this peer announced; drives every index and modulo
     uint8_t ourChannel;
 
     uint32_t bins[kPeerSeqEntries];
@@ -185,15 +192,16 @@ struct PeerSchedule {
     {
         const bool preserve = assumeZero;
         *this = PeerSchedule{};
+        slots = static_cast<uint8_t>(kPeerSeqEntries);
         assumeZero = preserve;
     }
 
-    // 0 in a peer's sequence means "not specified": that entry stays on the home channel, the
-    // same reading our own advertised sequence uses (advertisedEntryZero). Counting it as away
-    // is what made a [6,0,149,0,...] sequence look like only 2 of 16 entries on our channel.
+    // Reverted to the 2026-12-05 semantics: only an entry explicitly naming our channel counts as
+    // present. The "channel 0 means our channel" reading made a [6,0,149,0,...] sequence look like
+    // 14 of 16 entries and moved every present/away decision, so it is back out pending A/B.
     bool slotPresent(uint8_t channel) const
     {
-        return channel == 0 || channel == ourChannel;
+        return channel == ourChannel;
     }
 
     bool known() const
@@ -208,10 +216,15 @@ struct PeerSchedule {
         return calibrated ? offset : 0;
     }
 
+    unsigned seqSlots() const
+    {
+        return slots == 0 ? kPeerSeqEntries : slots;
+    }
+
     unsigned presentEntries() const
     {
         unsigned count = 0;
-        for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot)
+        for (unsigned slot = 0; slot < seqSlots(); ++slot)
             count += slotPresent(channels[slot]);
         return count;
     }
@@ -242,8 +255,8 @@ struct PeerSchedule {
         const uint64_t endUS =
             nowUS + static_cast<uint64_t>(sync.downCounterTU) * 1024;
 
-        if (valid &&
-            memcmp(channels, sync.channels, sizeof(channels)) != 0) {
+        if (valid && (slots != sync.slots ||
+                      memcmp(channels, sync.channels, sizeof(channels)) != 0)) {
             ++sequenceChanges;
             clearEvidence();
         }
@@ -268,6 +281,7 @@ struct PeerSchedule {
         }
 
         memcpy(channels, sync.channels, sizeof(channels));
+        slots = sync.slots == 0 ? static_cast<uint8_t>(kPeerSeqEntries) : sync.slots;
         ourChannel = channel;
         eawUS = periodUS;
         anchorEaw = sync.awCounter / 4;
@@ -305,7 +319,7 @@ struct PeerSchedule {
     bool presentInEntry(uint32_t eaw) const
     {
         return slotPresent(channels[peer_schedule_detail::sequenceIndex(
-            eaw, entryOffset())]);
+            eaw, entryOffset(), seqSlots())]);
     }
 
     uint8_t channelAt(uint64_t at) const
@@ -314,7 +328,7 @@ struct PeerSchedule {
             return 0;
         uint64_t into = 0;
         return channels[peer_schedule_detail::sequenceIndex(
-                            eawAt(at, &into), entryOffset())];
+                            eawAt(at, &into), entryOffset(), seqSlots())];
     }
 
     void notePeerFrame(uint64_t at, uint8_t heardOn = 0)
@@ -335,7 +349,7 @@ struct PeerSchedule {
             ++checkedFrames;
             const bool matches = awayChannel
                 ? channels[peer_schedule_detail::sequenceIndex(
-                              eaw, entryOffset())] == heardOn
+                              eaw, entryOffset(), seqSlots())] == heardOn
                 : presentInEntry(eaw);
             if (!matches) {
                 multipleAwayEntries |=
@@ -354,7 +368,13 @@ struct PeerSchedule {
                     ++refutations;
                 calibrated = false;
                 refuted = true;
-                clearEvidence();
+                // Keep the bins: a contradiction is evidence about the phase, not about the
+                // frame histogram, and clearing both starved calibrate() -- each refutation at
+                // 200 checked frames reset binFrames, so the 300-frame calibration never ran
+                // (Calibrated No, Refutations 8, Calibrations 0 on this peer).
+                checkedFrames = 0;
+                awayFrames = 0;
+                multipleAwayEntries = false;
                 return;
             }
             if (checkedFrames >= 400) {
@@ -367,7 +387,7 @@ struct PeerSchedule {
         if (!calibrated && !awayChannel) {
             if (binFrames >= 4096)
                 clearEvidence();
-            ++bins[eaw % kPeerSeqEntries];
+            ++bins[eaw % seqSlots()];
             ++binFrames;
             if (binFrames >= kPeerCalibrateFrames)
                 calibrate();
@@ -385,20 +405,21 @@ struct PeerSchedule {
         if (!refuted)
             return;
 
+        const unsigned count = seqSlots();
         unsigned away = 0;
-        for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+        for (unsigned slot = 0; slot < count; ++slot) {
             if (!slotPresent(channels[slot]))
                 ++away;
         }
-        if (away == 0 || away == kPeerSeqEntries)
+        if (away == 0 || away == count)
             return;
 
         uint32_t scores[kPeerSeqEntries];
-        for (unsigned rotation = 0; rotation < kPeerSeqEntries; ++rotation) {
+        for (unsigned rotation = 0; rotation < count; ++rotation) {
             uint32_t inAway = 0;
-            for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
+            for (unsigned slot = 0; slot < count; ++slot) {
                 if (!slotPresent(
-                        channels[(slot + rotation) % kPeerSeqEntries]))
+                        channels[(slot + rotation) % count]))
                     inAway += bins[slot];
             }
             scores[rotation] = inAway;
@@ -408,7 +429,7 @@ struct PeerSchedule {
         uint32_t second = 0xffffffffU;
         uint8_t bestOffset = 0;
         uint8_t secondOffset = 0xff;
-        for (unsigned rotation = 0; rotation < kPeerSeqEntries; ++rotation) {
+        for (unsigned rotation = 0; rotation < count; ++rotation) {
             const uint32_t inAway = scores[rotation];
             if (inAway < best) {
                 second = best;
@@ -429,9 +450,9 @@ struct PeerSchedule {
         if (second == best && secondOffset != 0xff &&
             secondOffset != bestOffset) {
             equivalent = true;
-            for (unsigned slot = 0; slot < kPeerSeqEntries; ++slot) {
-                if (channels[(slot + bestOffset) % kPeerSeqEntries] !=
-                    channels[(slot + secondOffset) % kPeerSeqEntries]) {
+            for (unsigned slot = 0; slot < count; ++slot) {
+                if (channels[(slot + bestOffset) % count] !=
+                    channels[(slot + secondOffset) % count]) {
                     equivalent = false;
                     break;
                 }
@@ -463,7 +484,7 @@ struct PeerSchedule {
     bool presentForTiming(uint32_t eaw) const
     {
         return slotPresent(channels[peer_schedule_detail::sequenceIndex(
-            eaw, entryOffset())]);
+            eaw, entryOffset(), seqSlots())]);
     }
 
     bool inPresentAwStart(uint64_t at, uint64_t windowUS,
@@ -488,7 +509,7 @@ struct PeerSchedule {
         uint64_t ahead = awUS() - (into % awUS());
 
         for (unsigned step = 0;
-             step < kPeerSeqEntries * 4;
+             step < seqSlots() * 4;
              ++step, ahead += awUS()) {
             uint64_t nextInto = 0;
             const uint32_t eaw = eawAt(at + ahead, &nextInto);
@@ -515,7 +536,7 @@ struct PeerSchedule {
             limit -= kPeerPauseEarlyUS;
 
         for (unsigned slot = 0;
-             slot < kPeerSeqEntries && !presentInEntry(eaw);
+             slot < seqSlots() && !presentInEntry(eaw);
              ++slot, ++eaw)
             limit += eawUS;
 

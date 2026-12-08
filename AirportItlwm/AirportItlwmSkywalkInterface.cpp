@@ -17,6 +17,7 @@
 #include <net80211/ieee80211_node.h>
 #include <net80211/ieee80211_ioctl.h>
 #include <net80211/ieee80211_priv.h>
+#include "AirportItlwmDiag.h"
 
 #ifdef AIRPORT_WCL
 extern IOCommandGate *_fCommandGate;
@@ -388,7 +389,7 @@ static void publishNumber(IOService *service, const char *key, UInt64 value)
     OSNumber *number = OSNumber::withNumber(value, 64);
     if (number != nullptr)
     {
-        service->setProperty(key, number);
+        ITL_DIAG(service->setProperty(key, number));
         number->release();
     }
 }
@@ -605,7 +606,7 @@ bool AirportItlwmSkywalkInterface::init(IOService *provider)
     if (!initWCL())
         return false;
 #endif
-    itlProbeGateVtable("init");
+    ITL_DIAG_ONLY(itlProbeGateVtable("init");)
     return ret;
 }
 
@@ -807,7 +808,7 @@ IOReturn AirportItlwmSkywalkInterface::setROAM(apple80211_sta_roam_data *data)
         ieee80211_new_state(ic, IEEE80211_S_SCAN, -1);
     }
 
-    setProperty("AWDLLastRoamRequest", targetSet ? "directed" : "any");
+    ITL_DIAG(setProperty("AWDLLastRoamRequest", targetSet ? "directed" : "any"));
     return kIOReturnSuccess;
 }
 
@@ -1419,9 +1420,9 @@ static void staScanPublish(IOService *service)
     char text[160];
     formatScanStats(text, sizeof(text));
 #ifdef AIRPORT_WCL
-    service->setProperty("ItlwmScanStatsSTA", text);
+    ITL_DIAG(service->setProperty("ItlwmScanStatsSTA", text));
 #else
-    service->setProperty("ItlwmScanStats", text);
+    ITL_DIAG(service->setProperty("ItlwmScanStats", text));
 #endif
 }
 
@@ -1678,7 +1679,7 @@ void AirportItlwmSkywalkInterface::postLinkQuality()
         static_cast<IOSkywalkNetworkInterface *>(this), uint32_t(quality));
     if (result == kIOReturnSuccess)
         linkQualityReported = up ? quality : 0;
-    setProperty("ItlwmLinkQuality", uint64_t(uint32_t(quality)), 32);
-    setProperty("ItlwmLinkQualityResult", uint64_t(uint32_t(result)), 32);
+    ITL_DIAG(setProperty("ItlwmLinkQuality", uint64_t(uint32_t(quality)), 32));
+    ITL_DIAG(setProperty("ItlwmLinkQualityResult", uint64_t(uint32_t(result)), 32));
 }
 #endif

@@ -16,6 +16,7 @@
 #include <net80211/ieee80211_priv.h>
 #include <crypto/sha1.h>
 #include <WCLScanDiag.hpp>
+#include "../AirportItlwmDiag.h"
 
 extern IOCommandGate *_fCommandGate;
 
@@ -428,7 +429,7 @@ IOReturn AirportItlwmSkywalkInterface::cmdFillChannelInfo(AirportItlwmSkywalkInt
         used += snprintf(line + used, sizeof(line) - used, " ch%u@%u spec=%x fl=%x", ch, i,
                          info->channels[i].channelSpec, info->channels[i].flags);
     }
-    self->setProperty("ItlwmWCLChanProbe", line);
+    ITL_DIAG(self->setProperty("ItlwmWCLChanProbe", line));
     return info->count ? kIOReturnSuccess : kIOReturnNotReady;
 }
 
@@ -606,9 +607,9 @@ static void wclScanPublish(IOService *service, const char *last)
              s.requests, s.accepted, s.badArg, s.notReady, s.busyPending, s.busyJoin,
              s.busyBgscan, s.busyAuth, s.noChannel, s.bgscanFailed, s.stateError, s.doneEvents,
              s.doneSkipped, s.completedOk, s.completedTimeout, s.beaconsWhilePending);
-    service->setProperty("ItlwmScanStats", text);
+    ITL_DIAG(service->setProperty("ItlwmScanStats", text));
     if (last != nullptr)
-        service->setProperty("ItlwmScanLast", last);
+        ITL_DIAG(service->setProperty("ItlwmScanLast", last));
 }
 static uint32_t wclScanPreempts, wclFastLaneRequests;
 
@@ -646,7 +647,7 @@ void AirportItlwmSkywalkInterface::scanLogRequest(AirportItlwmSkywalkInterface *
     char requestText[160];
     snprintf(requestText, sizeof(requestText), "type=%u ssidLen=%u ssidOff=0x%x chN=%u state=%d",
              scan.type, scan.ssidLength, scan.ssidOffset, scan.channelCount, ic->ic_state);
-    self->instance->setProperty("ItlwmWCLScanRequest", requestText);
+    ITL_DIAG(self->instance->setProperty("ItlwmWCLScanRequest", requestText));
     IOLog("AirportItlwm: WCL scan type=%u ssid_len=%u@0x%x ssid=%s channels=%u state=%d\n",
           scan.type, scan.ssidLength, scan.ssidOffset, ssidText, scan.channelCount, ic->ic_state);
 }
@@ -746,7 +747,7 @@ IOReturn AirportItlwmSkywalkInterface::scanActivate(AirportItlwmSkywalkInterface
     if (preempt)
     {
         self->finishWCLScan(kIOReturnAborted);
-        self->instance->setProperty("ItlwmWCLScanPreempts", ++wclScanPreempts, 32);
+        ITL_DIAG(self->instance->setProperty("ItlwmWCLScanPreempts", ++wclScanPreempts, 32));
     }
     self->scanPending = true;
     self->scanCompleted = false;
@@ -885,7 +886,7 @@ void AirportItlwmSkywalkInterface::finishWCLScan(IOReturn status)
         itlScanDiag.finish(int32_t(status), wclUptimeMs());
         static char diagnostic[AWDL::ScanDiag::kRing * AWDL::ScanDiag::kLine];
         itlScanDiag.text(diagnostic, sizeof(diagnostic));
-        instance->setProperty("ItlwmScanDiag", diagnostic);
+        ITL_DIAG(instance->setProperty("ItlwmScanDiag", diagnostic));
     }
 
     if (tellWCLClient)
@@ -964,7 +965,7 @@ IOReturn AirportItlwmSkywalkInterface::beginLegacyScan(const void *request)
                  scan.type, scan.ssidLength, ic ? ic->ic_state : -1,
                  useCachedFastScan ? 1 : 0, scanPending ? 1 : 0,
                  legacyScanPending ? 1 : 0);
-        instance->setProperty("ItlwmLegacyScan", state);
+        ITL_DIAG(instance->setProperty("ItlwmLegacyScan", state));
     }
 
     if (!useCachedFastScan)
@@ -1640,7 +1641,7 @@ bool AirportItlwmSkywalkInterface::wclLqmPostAllowed(int32_t rssi)
     {
         ++wclLqmSuppressed;
         if ((wclLqmSuppressed % 64) == 0 && instance != nullptr)
-            instance->setProperty("ItlwmWCLLqmSuppressed", wclLqmSuppressed, 32);
+            ITL_DIAG(instance->setProperty("ItlwmWCLLqmSuppressed", wclLqmSuppressed, 32));
         return false;
     }
     wclLqmLastPostNs = now;
@@ -1668,7 +1669,7 @@ void AirportItlwmSkywalkInterface::wclPostLinkQuality()
 
     const int32_t quality = linkQualityForRSSI(rssi.aggregate_rssi);
     auto reportMetric = [&](const char *key, uint64_t value) {
-        instance->setProperty(key, value, 32);
+        ITL_DIAG(instance->setProperty(key, value, 32));
     };
     if (quality != wclLinkQualityReported)
     {
@@ -2235,7 +2236,7 @@ IOReturn AirportItlwmSkywalkInterface::setWCL_UPDATE_FAST_LANE(apple80211_fastla
     if (bytes[0] == 0 && bytes[1] == 0)
         return kIOReturnSuccess;
     ++wclFastLaneRequests;
-    instance->setProperty("ItlwmWCLFastLaneRequests", wclFastLaneRequests, 32);
+    ITL_DIAG(instance->setProperty("ItlwmWCLFastLaneRequests", wclFastLaneRequests, 32));
     return kIOReturnSuccess;
 }
 
@@ -2342,13 +2343,13 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
     };
     snprintf(last, sizeof(last), "#%u %.2s 6=%c 36=%c 44=%c 149=%c", ++queries, info->country,
              state(6), state(36), state(44), state(149));
-    instance->setProperty("ItlwmChannelsInfoLast", last);
+    ITL_DIAG(instance->setProperty("ItlwmChannelsInfoLast", last));
 
     char mode[64];
     snprintf(mode, sizeof(mode), "%s n=%u ch=%u infra=%u", awdlOnly ? "awdl-only" : "full", info->count,
              awdlOnly ? ieee80211_chan2ieee(ic, &ic->ic_channels[awdlIdx]) : 0u,
              assoc5GHz ? ieee80211_chan2ieee(ic, infra) : 0u);
-    instance->setProperty("ItlwmWCLChannelMode", mode);
+    ITL_DIAG(instance->setProperty("ItlwmWCLChannelMode", mode));
 
     // Diagnostic (#23): the six per-channel byte arrays native composes its capability word from.
     // Logged for the channels the RTG path checks, so we can see which slot bit0 actually is.
@@ -2365,7 +2366,7 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
                  info->indoor[i], info->dfs[i], info->passive[i], info->supports40MHz[i],
                  info->supports80MHz[i]);
     }
-    instance->setProperty("ItlwmWCLNativeChan", dump);
+    ITL_DIAG(instance->setProperty("ItlwmWCLNativeChan", dump));
     return info->count ? kIOReturnSuccess : kIOReturnNotReady;
 }
 

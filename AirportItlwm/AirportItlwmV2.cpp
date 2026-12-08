@@ -12,6 +12,7 @@
 #include <AWDL/AWDLPeerSlot.hpp>
 #if defined(ITL_AWDL_LLW)
 #include "AirportLLWInterface.hpp"
+#include "AirportItlwmDiag.h"
 extern "C" void itlLLWSetRealTimeGroupState(void *, bool)
     __asm__("__ZN22IO80211AWDLPeerManager29setRealTimeGroupRealTimeStateEb");
 #endif
@@ -21,7 +22,7 @@ struct AirportU32Property { const char *name; int64_t value; };
 static void publishAirportU32(IORegistryEntry *owner, const AirportU32Property *props, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
-        owner->setProperty(props[i].name, props[i].value, 32);
+        ITL_DIAG(owner->setProperty(props[i].name, props[i].value, 32));
 }
 
 // Build marker published as AWDLInterfaceBuild; each Xcode target supplies its macOS version.
@@ -142,6 +143,7 @@ static uint32_t masterIndicationContentHashOf(const uint8_t *tlvs, size_t length
 }
 // ItlIwx.cpp: the 16 channels the radio actually follows while the macOS-plan follower runs with
 // -awdlschedadvertise; otherwise false, and our frames advertise the fixed channel as before.
+extern volatile uint32_t awdlPeerSlotAnnounced;   // ItlIwx.cpp: entries the peer announces
 extern bool executePlan(uint8_t *out);
 extern uint32_t awdlSchedRtgSlots;
 extern uint8_t awdlRtgSlotIndex;
@@ -427,8 +429,8 @@ IOReturn AWDLInterface::getAWDL_DEVICE_CAPABILITIES(
     bzero(data, sizeof(*data));
     data->version = APPLE80211_VERSION;
     data->count = 0x0a;
-    IOLog("AirportItlwm: AWDL getDEVICE_CAPABILITIES called #%u\n", ++awdlDevCapsQueries);
-    setProperty("AWDLDeviceCapabilities", "version=10 caps=0");
+    ITL_DIAG(IOLog("AirportItlwm: AWDL getDEVICE_CAPABILITIES called #%u\n", ++awdlDevCapsQueries));
+    ITL_DIAG(setProperty("AWDLDeviceCapabilities", "version=10 caps=0"));
     return kIOReturnSuccess;
 }
 
@@ -454,7 +456,7 @@ IOReturn AWDLInterface::setCOMPANION_SKYWALK_IF_CREATE(
     if (data->operation == 1)
     {
         ++companionCreateRequests;
-        setProperty("LLWCompanionCreateRequests", (unsigned long long)companionCreateRequests, 32);
+        ITL_DIAG(setProperty("LLWCompanionCreateRequests", (unsigned long long)companionCreateRequests, 32));
         if (companionInterface != nullptr)
         {
             snprintf(data->bsdName, sizeof(data->bsdName), "%s", companionInterface->bsdName());
@@ -491,8 +493,8 @@ IOReturn AWDLInterface::setCOMPANION_SKYWALK_IF_CREATE(
             if (created != nullptr)
                 created->release();
             companionLastResult = kIOReturnNoMemory;
-            setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32);
-            setProperty("LLWCompanionState", "init-failed");
+            ITL_DIAG(setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32));
+            ITL_DIAG(setProperty("LLWCompanionState", "init-failed"));
             return kIOReturnNoMemory;
         }
 
@@ -501,33 +503,33 @@ IOReturn AWDLInterface::setCOMPANION_SKYWALK_IF_CREATE(
         {
             created->release();
             companionLastResult = result;
-            setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32);
-            setProperty("LLWCompanionState", "bringup-failed");
+            ITL_DIAG(setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32));
+            ITL_DIAG(setProperty("LLWCompanionState", "bringup-failed"));
             return result;
         }
 
         companionInterface = created;
         snprintf(data->bsdName, sizeof(data->bsdName), "%s", created->bsdName());
         companionLastResult = kIOReturnSuccess;
-        setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32);
-        setProperty("LLWCompanionState", "created");
-        setProperty("LLWCompanionBSDName", created->bsdName());
+        ITL_DIAG(setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32));
+        ITL_DIAG(setProperty("LLWCompanionState", "created"));
+        ITL_DIAG(setProperty("LLWCompanionBSDName", created->bsdName()));
         return kIOReturnSuccess;
     }
 
     if (data->operation == 0)
     {
         ++companionDestroyRequests;
-        setProperty("LLWCompanionDestroyRequests", (unsigned long long)companionDestroyRequests, 32);
+        ITL_DIAG(setProperty("LLWCompanionDestroyRequests", (unsigned long long)companionDestroyRequests, 32));
         destroyCompanion();
         companionLastResult = kIOReturnSuccess;
-        setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32);
-        setProperty("LLWCompanionState", "destroyed");
+        ITL_DIAG(setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32));
+        ITL_DIAG(setProperty("LLWCompanionState", "destroyed"));
         return kIOReturnSuccess;
     }
 
     companionLastResult = kIOReturnBadArgument;
-    setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32);
+    ITL_DIAG(setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32));
     return kIOReturnBadArgument;
 #endif
 
@@ -707,12 +709,13 @@ AWDLInterface::setAWDL_ELECTION_RSSI_THRESHOLDS(apple80211_awdl_election_rssi_th
         if (threshold >= -100 && threshold <= -30)
         {
             awdlElectionRssiFromMacOS = threshold;
-            setProperty("AWDLElectionRssiThreshold", uint64_t(uint32_t(threshold)), 32);
+            ITL_DIAG(setProperty("AWDLElectionRssiThreshold", uint64_t(uint32_t(threshold)), 32));
         }
     }
     return result;
 }
 
+#if ITL_DIAG_ENABLED
 static void logRtgSideCarState(const char *tag, void *peerManager)
 {
     char value[256];
@@ -752,12 +755,13 @@ static void logRtgSideCarState(const char *tag, void *peerManager)
             }
         }
     }
-    IORegistryEntry::getRegistryRoot()->setProperty(key, value);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty(key, value));
     if (strcmp(tag, "before") == 0)
-        IORegistryEntry::getRegistryRoot()->setProperty("ItlwmRTGSideCarBefore", value);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("ItlwmRTGSideCarBefore", value));
     else if (strcmp(tag, "after") == 0)
-        IORegistryEntry::getRegistryRoot()->setProperty("ItlwmRTGSideCarAfter", value);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("ItlwmRTGSideCarAfter", value));
 }
+#endif
 
 // Peer currently being served by a real-time traffic registration; the receive path watches it.
 static uint8_t awdlRtPeerAddr[6];
@@ -782,8 +786,8 @@ uint64_t awdlUmiResendUntilUS;
 extern "C" void itlAwdlOpenUmiResendWindow(void)
 {
     awdlUmiResendUntilUS = uptimeMicroseconds() + 4000000ULL;
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiResendWindow",
-                                                    static_cast<uint32_t>(1), 32);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiResendWindow",
+                                                    static_cast<uint32_t>(1), 32));
 }
 
 // One ensemble start gets exactly one "peer acked" report. Every further UMI we send while the
@@ -795,8 +799,8 @@ static bool awdlUmiAckLatchDone;
 extern "C" void itlAwdlResetUmiAckLatch(void)
 {
     awdlUmiAckLatchDone = false;
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiAckLatched",
-                                                    static_cast<uint32_t>(0), 32);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiAckLatched",
+                                                    static_cast<uint32_t>(0), 32));
 }
 
 // A teardown registration is the only moment the ensemble state word may be touched. Once the
@@ -814,16 +818,16 @@ extern "C" void itlClearEnsembleStateOnTeardown(void *peerManager)
         *reinterpret_cast<uint8_t **>(reinterpret_cast<uint8_t *>(peerManager) + 0x20);
     if (base == nullptr)
     {
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateBeforeClear",
-                                                        (uint32_t)0xffffffffu, 32);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateBeforeClear",
+                                                        (uint32_t)0xffffffffu, 32));
         return;
     }
     volatile uint32_t *ensembleState = reinterpret_cast<volatile uint32_t *>(base + 0x102ac);
     const uint32_t before = *ensembleState;
     if (before == 2u)
         *ensembleState = 0u;
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateBeforeClear", before, 32);
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateAfterClear", *ensembleState, 32);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateBeforeClear", before, 32));
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGStateAfterClear", *ensembleState, 32));
 } 
 
 // The group is live only while the served peer keeps answering. Both the advertised slot and the
@@ -904,7 +908,7 @@ void *itlAwdlPromotePeerToRtg(void *peerManager, const uint8_t *address, uint32_
     (void)address;
     (void)role;
     (void)type;
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGPromoteStage", "native-owned");
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGPromoteStage", "native-owned"));
     return nullptr;
 }
 
@@ -918,9 +922,9 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
     // (#42). The embedded pointer is neither read nor retained.
     if (data == nullptr)
         return kIOReturnBadArgument;
-    IOLog("AirportItlwm: RTG traffic reg active=%u addr=%02x:%02x:%02x:%02x:%02x:%02x version=%u name=%.32s\n",
+    ITL_DIAG(IOLog("AirportItlwm: RTG traffic reg active=%u addr=%02x:%02x:%02x:%02x:%02x:%02x version=%u name=%.32s\n",
           data->active, data->addr[0], data->addr[1], data->addr[2], data->addr[3], data->addr[4],
-          data->addr[5], data->version, data->name);
+          data->addr[5], data->version, data->name));
     static uint32_t rtgCallIndex;
     const uint32_t callIndex = rtgCallIndex++;
     {
@@ -933,7 +937,7 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
         snprintf(addr, sizeof(addr), "%02x:%02x:%02x:%02x:%02x:%02x",
                  data->addr[0], data->addr[1], data->addr[2],
                  data->addr[3], data->addr[4], data->addr[5]);
-        setProperty("AWDL_RTGCallCount", rtgCallIndex, 32);
+        ITL_DIAG(setProperty("AWDL_RTGCallCount", rtgCallIndex, 32));
         const bool addrLive = data->addr[0] || data->addr[1] || data->addr[2] ||
                               data->addr[3] || data->addr[4] || data->addr[5];
         if (!data->active && awdlRtPeerValid &&
@@ -961,21 +965,24 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             awdlRtRegName[len] = 0;
             awdlRtRegNameLen = len;
         }
-        setProperty("AWDL_RTGNameActual", name);
-        setProperty("AWDL_RTGActiveActual", data->active, 32);
-        setProperty("AWDL_RTGAddrActual", addr);
-        setProperty("AWDL_RTGVersActual", data->version, 32);
+        ITL_DIAG(setProperty("AWDL_RTGNameActual", name));
+        ITL_DIAG(setProperty("AWDL_RTGActiveActual", data->active, 32));
+        ITL_DIAG(setProperty("AWDL_RTGAddrActual", addr));
+        ITL_DIAG(setProperty("AWDL_RTGVersActual", data->version, 32));
+#if ITL_DIAG_ENABLED
         if (callIndex < 2) {
             char key[40];
             snprintf(key, sizeof(key), "AWDL_RTG%uName", callIndex);
-            setProperty(key, name);
+            ITL_DIAG(setProperty(key, name));
             snprintf(key, sizeof(key), "AWDL_RTG%uActive", callIndex);
-            setProperty(key, data->active, 32);
+            ITL_DIAG(setProperty(key, data->active, 32));
             snprintf(key, sizeof(key), "AWDL_RTG%uAddr", callIndex);
-            setProperty(key, addr);
+            ITL_DIAG(setProperty(key, addr));
             snprintf(key, sizeof(key), "AWDL_RTG%uVersion", callIndex);
-            setProperty(key, data->version, 32);
+            ITL_DIAG(setProperty(key, data->version, 32));
         }
+#endif
+#if ITL_DIAG_ENABLED
         // Native reads the registration's reserved2 dword (struct offset 0xac) as the UMI
         // option mask the ensemble start has to see echoed by the peer, and logs
         // "waiting for UMIStatus umi: <mask>" when the echo never arrives. macOS sends
@@ -986,9 +993,9 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
         memcpy(&umiOpt0, data->reserved2 + 0, sizeof(umiOpt0));
         memcpy(&umiOpt1, data->reserved2 + 4, sizeof(umiOpt1));
         memcpy(&umiOpt2, data->reserved2 + 8, sizeof(umiOpt2));
-        setProperty("AWDL_RTGUmiOpt", umiOpt0, 32);
-        setProperty("AWDL_RTGUmiOpt2", umiOpt1, 32);
-        setProperty("AWDL_RTGUmiOpt3", umiOpt2, 32);
+        ITL_DIAG(setProperty("AWDL_RTGUmiOpt", umiOpt0, 32));
+        ITL_DIAG(setProperty("AWDL_RTGUmiOpt2", umiOpt1, 32));
+        ITL_DIAG(setProperty("AWDL_RTGUmiOpt3", umiOpt2, 32));
         {
             char key[24];
             char value[112];
@@ -996,13 +1003,14 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             snprintf(key, sizeof(key), "AWDL_RTGHist%u", slot);
             snprintf(value, sizeof(value), "i=%u n=%s a=%u u=%08x u2=%08x u3=%08x",
                      callIndex, name, data->active, umiOpt0, umiOpt1, umiOpt2);
-            setProperty(key, value);
+            ITL_DIAG(setProperty(key, value));
         }
+#endif
     }
     void *peerManager = itlSkywalkGetPeerManager(
         static_cast<IO80211SkywalkInterface *>(this));
     if (peerManager == nullptr) {
-        setProperty("AWDL_RTGTrafficManager", "not-published");
+        ITL_DIAG(setProperty("AWDL_RTGTrafficManager", "not-published"));
         return kIOReturnNotReady;
     }
     // The peer this registration is for. macOS hands the driver addr = 00:00:00:00:00:00 (seen on
@@ -1020,24 +1028,24 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
                 memcmp(peerAddr, data->addr, sizeof(peerAddr)) != 0)
             {
                 memcpy(data->addr, peerAddr, sizeof(peerAddr));
-                setProperty("AWDL_RTGAddrSource", "rx-peer");
-                setProperty("AWDL_RTGRxPeerAgeUS", ageUS, 64);
+                ITL_DIAG(setProperty("AWDL_RTGAddrSource", "rx-peer"));
+                ITL_DIAG(setProperty("AWDL_RTGRxPeerAgeUS", ageUS, 64));
                 peer = itlRtgFindPeer(peerManager, data->addr);
             } else {
-                setProperty("AWDL_RTGAddrSource", "caller-unresolved");
+                ITL_DIAG(setProperty("AWDL_RTGAddrSource", "caller-unresolved"));
             }
         } else {
-            setProperty("AWDL_RTGAddrSource", "caller");
+            ITL_DIAG(setProperty("AWDL_RTGAddrSource", "caller"));
         }
         // That address is the key of the native peer cache: a peer that was never cached cannot be
         // resolved, so it is created here before native looks it up.
         if (peer == nullptr) {
             void *created = itlRtgCreatePeer(data->addr, peerManager);
-            setProperty("AWDL_RTGPeerCreated", (unsigned long long)(uintptr_t)created, 64);
+            ITL_DIAG(setProperty("AWDL_RTGPeerCreated", (unsigned long long)(uintptr_t)created, 64));
             itlRtgAddPeerToCache(peerManager, data->addr);
             peer = itlRtgFindPeer(peerManager, data->addr);
         }
-        setProperty("AWDL_RTGNativePeer", (unsigned long long)(uintptr_t)peer, 64);
+        ITL_DIAG(setProperty("AWDL_RTGNativePeer", (unsigned long long)(uintptr_t)peer, 64));
     } else {
         // A Clear carries the same unresolved address the Set did, so native's findPeer misses and
         // the teardown is refused (result != kIOReturnSuccess). The registration then stays "done"
@@ -1048,7 +1056,7 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
         if (addrZero && awdlRtPeerValid)
         {
             memcpy(data->addr, awdlRtPeerAddr, sizeof(awdlRtPeerAddr));
-            setProperty("AWDL_RTGAddrSource", "stored-peer");
+            ITL_DIAG(setProperty("AWDL_RTGAddrSource", "stored-peer"));
         }
         else if (addrZero || itlRtgFindPeer(peerManager, data->addr) == nullptr)
         {
@@ -1057,20 +1065,20 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             if (itlAwdlRxPeer(peerAddr, 30000000ULL, &ageUS))
             {
                 memcpy(data->addr, peerAddr, sizeof(peerAddr));
-                setProperty("AWDL_RTGAddrSource", "rx-peer");
-                setProperty("AWDL_RTGRxPeerAgeUS", ageUS, 64);
+                ITL_DIAG(setProperty("AWDL_RTGAddrSource", "rx-peer"));
+                ITL_DIAG(setProperty("AWDL_RTGRxPeerAgeUS", ageUS, 64));
             }
             else
             {
-                setProperty("AWDL_RTGAddrSource", "inactive");
+                ITL_DIAG(setProperty("AWDL_RTGAddrSource", "inactive"));
             }
         }
         else
         {
-            setProperty("AWDL_RTGAddrSource", "caller");
+            ITL_DIAG(setProperty("AWDL_RTGAddrSource", "caller"));
         }
         void *clearPeer = itlRtgFindPeer(peerManager, data->addr);
-        setProperty("AWDL_RTGClearPeer", (unsigned long long)(uintptr_t)clearPeer, 64);
+        ITL_DIAG(setProperty("AWDL_RTGClearPeer", (unsigned long long)(uintptr_t)clearPeer, 64));
     }
     // IO80211 hands the driver a zero-initialized registration (version 0) and
     // Apple's own driver stamps the native version before forwarding it to the
@@ -1083,16 +1091,16 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
         size_t used = 0;
         for (size_t i = 0; i < 0xb8 && used + 3 < sizeof(hex); ++i)
             used += snprintf(hex + used, sizeof(hex) - used, "%02x", raw[i]);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGRegBytes", hex);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGRegBytes", hex));
     }
-    setProperty("AWDL_RTGOriginalVersion", callerVersion, 32);
-    setProperty("AWDL_RTGNameLen", data->name_len, 32);
-    setProperty("AWDL_RTGActive", data->active, 32);
+    ITL_DIAG(setProperty("AWDL_RTGOriginalVersion", callerVersion, 32));
+    ITL_DIAG(setProperty("AWDL_RTGNameLen", data->name_len, 32));
+    ITL_DIAG(setProperty("AWDL_RTGActive", data->active, 32));
     data->version = 1;
-    setProperty("AWDL_RTGLastName", data->name);
-    setProperty("AWDL_RTGLastLen", data->name_len, 32);
-    setProperty("AWDL_RTGLastActive", data->active, 32);
-    logRtgSideCarState("before", peerManager);
+    ITL_DIAG(setProperty("AWDL_RTGLastName", data->name));
+    ITL_DIAG(setProperty("AWDL_RTGLastLen", data->name_len, 32));
+    ITL_DIAG(setProperty("AWDL_RTGLastActive", data->active, 32));
+    ITL_DIAG_ONLY(logRtgSideCarState("before", peerManager);)
     // This virtual is the firmware half of the request only. Disassembly of 26.7.3:
     //  - the userspace entry (__ZL33setAWDL_PEER_TRAFFIC_REGISTRATION..., 0xffffff800228e759)
     //    calls IO80211AWDLPeerManager::setAwdlPeerTrafficRegistration (0x220e652) itself;
@@ -1134,19 +1142,21 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
     // Open the re-offer window so the cached UMI is sent again once the group is on the air.
     if (data->active) {
         awdlUmiResendUntilUS = uptimeMicroseconds() + 4000000ULL;
-        setProperty("AWDLUmiResendWindow", static_cast<uint32_t>(1), 32);
+        ITL_DIAG(setProperty("AWDLUmiResendWindow", static_cast<uint32_t>(1), 32));
     } else {
         awdlUmiResendUntilUS = 0;
-        setProperty("AWDLUmiResendWindow", static_cast<uint32_t>(0), 32);
+        ITL_DIAG(setProperty("AWDLUmiResendWindow", static_cast<uint32_t>(0), 32));
     }
-    logRtgSideCarState("after", peerManager);
+    ITL_DIAG_ONLY(logRtgSideCarState("after", peerManager);)
     data->version = callerVersion;
-    setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32);
+    ITL_DIAG(setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32));
+#if ITL_DIAG_ENABLED
     if (callIndex < 2) {
         char key[40];
         snprintf(key, sizeof(key), "AWDL_RTG%uResult", callIndex);
         setProperty(key, static_cast<uint32_t>(result), 32);
     }
+#endif
     if (result != kIOReturnSuccess) {
         // A failed Ensemble start leaves the peer marked RTG-active; subsequent
         // camera opens then skip traffic registration and keep the stale state.
@@ -1157,7 +1167,7 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             rollback.active = 0;
             const int rollbackResult =
                 itlAWDLSetPeerTrafficRegistration(peerManager, &rollback);
-            setProperty("AWDL_RTGRollbackResult", static_cast<uint32_t>(rollbackResult), 32);
+            ITL_DIAG(setProperty("AWDL_RTGRollbackResult", static_cast<uint32_t>(rollbackResult), 32));
             if (rollbackResult != kIOReturnSuccess)
             {
                 // The registration entry refuses this Clear, so drive the two states it owns
@@ -1165,14 +1175,14 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
                 // manager keeps believing the group is live and the next camera open skips its
                 // registration, exactly the stuck state the camera path was showing.
                 void *clearPeer = itlRtgFindPeer(peerManager, data->addr);
-                setProperty("AWDL_RTGClearPeer2", (unsigned long long)(uintptr_t)clearPeer, 64);
+                ITL_DIAG(setProperty("AWDL_RTGClearPeer2", (unsigned long long)(uintptr_t)clearPeer, 64));
                 if (clearPeer != nullptr)
                 {
                     itlRtgRemovePeerFromGroup(peerManager, clearPeer, false);
-                    setProperty("AWDL_RTGRollbackRemove", 1, 32);
+                    ITL_DIAG(setProperty("AWDL_RTGRollbackRemove", 1, 32));
                 }
                 itlRtgSetActiveState(peerManager, false);
-                setProperty("AWDL_RTGRollbackActiveOff", 1, 32);
+                ITL_DIAG(setProperty("AWDL_RTGRollbackActiveOff", 1, 32));
                 itlLLWSetRealTimeGroupState(peerManager, false);
             }
         }
@@ -1180,8 +1190,8 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
     }
     ++rtgTrafficRegistrations;
     rtgTrafficRegistered = data->active != 0;
-    setProperty("AWDL_RTGTrafficRegistrations", rtgTrafficRegistrations, 32);
-    setProperty("AWDL_RTGTrafficRegistered", rtgTrafficRegistered);
+    ITL_DIAG(setProperty("AWDL_RTGTrafficRegistrations", rtgTrafficRegistrations, 32));
+    ITL_DIAG(setProperty("AWDL_RTGTrafficRegistered", rtgTrafficRegistered));
     return kIOReturnSuccess;
 }
 
@@ -1195,7 +1205,7 @@ AWDLInterface::setP2P_COEX_PROTECTION(apple80211_p2p_coex_protection *data)
     if (data == nullptr)
         return kIOReturnBadArgument;
     ++p2pCoexProtectionRequests;
-    setProperty("AWDL_P2PCOEXProtectionRequests", p2pCoexProtectionRequests, 32);
+    ITL_DIAG(setProperty("AWDL_P2PCOEXProtectionRequests", p2pCoexProtectionRequests, 32));
     return kIOReturnSuccess;
 }
 
@@ -1209,7 +1219,7 @@ AWDLInterface::setAWDL_RTG_PEER_STATS_CONFIG(apple80211_rtg_peer_stats_cfg *data
     if (data == nullptr)
         return kIOReturnBadArgument;
     ++rtgStatsConfigRequests;
-    setProperty("AWDL_RTGStatsConfigRequests", rtgStatsConfigRequests, 32);
+    ITL_DIAG(setProperty("AWDL_RTGStatsConfigRequests", rtgStatsConfigRequests, 32));
     return kIOReturnSuccess;
 }
 
@@ -1273,6 +1283,22 @@ IOReturn AWDLInterface::setPEER_CACHE_CONTROL(apple80211_peer_cache_control *dat
     peerCacheLastVersion = version;
     peerCacheLastPeer[0] = raw[12];
     peerCacheLastPeer[1] = raw[13];
+    // IO80211 issues this from IO80211P2PDataPathManager::addPeerToFWCache and, without leaving its
+    // own call chain, rereads IO80211Peer::cachedInFw ([peer+0x18] +0x259 bit0) before
+    // sendRealTimeUMI will put the Ensemble UMI on the air; a clear bit is what logs
+    // "WARN: Not safe to send UMI" and leaves the 3 s wait empty. A peer that arrives with no
+    // earlier traffic (Sidecar's Mac is one; the camera's iPhone is already cached by its own
+    // packets) has both cache bits clear, so the answer has to land inside this call instead of on
+    // the next work-loop pass. -itlawdlpeercachesync=0 restores the work-loop-only posting.
+    static int inlinePost = -1;
+    if (inlinePost < 0)
+    {
+        int value = 1;
+        PE_parse_boot_argn("itlawdlpeercachesync", &value, sizeof(value));
+        inlinePost = value;
+    }
+    if (result == kIOReturnSuccess && inlinePost)
+        (void)flushPeerCacheIndications(true);
     publishPeerCache();
     return result;
 }
@@ -1284,13 +1310,15 @@ void AWDLInterface::publishPeerCache()
     char text[256];
     snprintf(text, sizeof(text),
              "adds %u updates %u deletes %u other %u refused %u; last op %u ver %u peer ..:%02x:%02x; "
-             "asked %u already cached %u, indications posted %u lost %u, activity rx %u tx %u%s",
+             "asked %u already cached %u, indications posted %u (inline %u workloop %u) lost %u, "
+             "activity rx %u tx %u%s",
              peerCacheAdds, peerCacheUpdates, peerCacheDeletes, peerCacheOther, peerCacheRefused,
              peerCacheLastOp,
              peerCacheLastVersion, peerCacheLastPeer[0], peerCacheLastPeer[1], peerCache.asks,
-             peerCache.alreadyCached, peerCache.posted, peerCache.dropped, peerCache.rxGiven,
+             peerCache.alreadyCached, peerCache.posted, peerCacheInline, peerCachePass,
+             peerCache.dropped, peerCache.rxGiven,
              peerCache.txGiven, peerCacheAsk ? "" : " (not asking: -awdlnopeercachereq)");
-    setProperty("AWDL_PeerCache", text);
+    ITL_DIAG(setProperty("AWDL_PeerCache", text));
 }
 
 // AWDLPeerCache.hpp. Indications come first, so an earlier add is completed before the next ask.
@@ -1306,20 +1334,35 @@ extern "C" void itlPeerSetLastRxUnicast(void *peer, unsigned long long when)
     __asm__("__ZN11IO80211Peer28setLastRxUnicastLinkActivityEy");
 extern "C" void itlPeerSetLastQueuePacket(void *peer, unsigned long long when)
     __asm__("__ZN11IO80211Peer18setLastQueuePacketEy");
-void AWDLInterface::runPeerCache()
+// Posts every queued cache indication. control() only fills a stack buffer and
+// reportDataPathEvents copies it before returning, so the nested call from setPEER_CACHE_CONTROL
+// adds no state of its own: it just moves the answer into the call IO80211 already made.
+bool AWDLInterface::flushPeerCacheIndications(bool fromRequest)
 {
     if (!nativeState.accept || !peerCacheAccept)
-        return;
+        return false;
     constexpr unsigned kPeerCacheControlEvent = 51;
     AWDL::PeerCacheRequests::Indication in;
-    bool changed = false;
+    bool any = false;
     while (peerCache.next(&in))
     {
         uint8_t control[AWDL::PeerCacheRequests::kControlBytes];
         AWDL::PeerCacheRequests::control(in, control);
         reportDataPathEvents(kPeerCacheControlEvent, control, sizeof(control), false);
-        changed = true;
+        any = true;
+        if (fromRequest)
+            ++peerCacheInline;
+        else
+            ++peerCachePass;
     }
+    return any;
+}
+
+void AWDLInterface::runPeerCache()
+{
+    if (!nativeState.accept || !peerCacheAccept)
+        return;
+    bool changed = flushPeerCacheIndications(false);
     {
         AWDL::DataPeer peers[AWDL::PeerCacheRequests::kPeers];
         uint8_t due[AWDL::PeerCacheRequests::kPeers][6];
@@ -1384,7 +1427,7 @@ extern bool buildForced();
 void AWDLInterface::acceptNativeRequests()
 {
     nativeState.accept = true;
-    setProperty("AWDLNativeUp", true);
+    ITL_DIAG(setProperty("AWDLNativeUp", true));
     debugFlagsWanted = kItlCleanBuild ? false : itlResFlag("-awdlpmdebug", 0x2);
     peerCacheAccept = itlResFlag("-awdlpeercache", 0x1);
     {
@@ -1392,7 +1435,7 @@ void AWDLInterface::acceptNativeRequests()
         peerCacheAsk =
             peerCacheAccept && !PE_parse_boot_argn("-awdlnopeercachereq", &none, sizeof(none));
     }
-    setProperty("AWDL_PeerCache", peerCacheAccept ? "on, no requests yet" : "off");
+    ITL_DIAG(setProperty("AWDL_PeerCache", peerCacheAccept ? "on, no requests yet" : "off"));
     // The request holds a raw pointer at a fixed offset, a layout verified only for the supported
     // builds. On other builds copying stays off unless -awdlanybuild is set
     // (buildForced): an unverified build then behaves like a verified one (other devices
@@ -1411,7 +1454,7 @@ void AWDLInterface::acceptNativeRequests()
         miState = "on (unverified build, -awdlanybuild)";
     else
         miState = "on";
-    setProperty("AWDLMiState", miState);
+    ITL_DIAG(setProperty("AWDLMiState", miState));
 }
 
 #if __IO80211_TARGET != __MAC_14_4 // not a virtual on Sonoma
@@ -1433,7 +1476,7 @@ IOReturn AWDLInterface::setMacAddress(ether_addr &address)
     // IO80211 binds the low-latency Skywalk link by that address.
     if (companionInterface != nullptr)
         companionInterface->setLinkAddress(address.octet);
-    setProperty("AWDLAddressSetCalls", ++addressSetCalls, 32);
+    ITL_DIAG(setProperty("AWDLAddressSetCalls", ++addressSetCalls, 32));
     return kIOReturnSuccess;
 }
 #endif
@@ -1458,7 +1501,7 @@ IOReturn AWDLInterface::setAWDL_AF_TX_MODE(apple80211_awdl_af_tx_mode *data)
     if (!data)
         return kIOReturnBadArgument;
     memcpy(&afTxModeValue, reinterpret_cast<const uint8_t *>(data) + 4, sizeof(afTxModeValue));
-    setProperty("AWDLAfTxMode", afTxModeValue, 32);
+    ITL_DIAG(setProperty("AWDLAfTxMode", afTxModeValue, 32));
     return kIOReturnSuccess;
 }
 
@@ -1473,7 +1516,7 @@ IOReturn AWDLInterface::noteOobRequest(const apple80211_awdl_oob_request *data, 
         return kIOReturnBadArgument;
     ++oobRequests;
     if (oobRequests == 1 || !(oobRequests % 16))
-        setProperty("AWDLOobRequests", oobRequests, 32);
+        ITL_DIAG(setProperty("AWDLOobRequests", oobRequests, 32));
     if (!oobSampled && awdlRawSamples)
     {
         oobSampled = true;
@@ -1481,11 +1524,11 @@ IOReturn AWDLInterface::noteOobRequest(const apple80211_awdl_oob_request *data, 
         memcpy(&length, reinterpret_cast<const uint8_t *>(data) + 0x28, sizeof(length));
         if (auto *sample = OSData::withBytes(data, 0x28))
         {
-            setProperty("AWDLOobSample", sample);
+            ITL_DIAG(setProperty("AWDLOobSample", sample));
             sample->release();
         }
-        setProperty("AWDLOobFirstName", name);
-        setProperty("AWDLOobFirstLength", length, 32);
+        ITL_DIAG(setProperty("AWDLOobFirstName", name));
+        ITL_DIAG(setProperty("AWDLOobFirstLength", length, 32));
     }
     return kIOReturnSuccess;
 }
@@ -1518,7 +1561,7 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
     const bool groupPeer = peer[0] & 1;
     auto reject = [&]() {
         ++umiRejected;
-        setProperty("AWDLUmiRejected", umiRejected, 32);
+        ITL_DIAG(setProperty("AWDLUmiRejected", umiRejected, 32));
     };
     if (reinterpret_cast<uintptr_t>(source) < 0xffffff8000000000ULL)
     {
@@ -1559,7 +1602,7 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
         {
             memcpy(local + off + 3, localFrameAddress, sizeof(localFrameAddress));
             memcpy(local + off + 9, localFrameAddress, sizeof(localFrameAddress));
-            setProperty("AWDLUmiPatchOff", (uint32_t)off, 32);
+            ITL_DIAG(setProperty("AWDLUmiPatchOff", (uint32_t)off, 32));
             ++patched;
             break;
         }
@@ -1569,7 +1612,7 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
         if (local[off] == 0x05 && local[off + 1] == 0x15 && local[off + 2] == 0 && local[off + 7] == 0)
         {
             memcpy(local + off + 8, localFrameAddress, sizeof(localFrameAddress));
-            setProperty("AWDLUmiPatch5Off", (uint32_t)off, 32);
+            ITL_DIAG(setProperty("AWDLUmiPatch5Off", (uint32_t)off, 32));
             ++patched;
             break;
         }
@@ -1580,7 +1623,7 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
             continue;
         // TLV 0x0c mirrors a peer's own master indication: its address sits at content +17.
         memcpy(local + off + 3 + 17, localFrameAddress, sizeof(localFrameAddress));
-        setProperty("AWDLUmiPatchCOff", (uint32_t)off, 32);
+        ITL_DIAG(setProperty("AWDLUmiPatchCOff", (uint32_t)off, 32));
         ++patched;
         break;
     }
@@ -1591,17 +1634,17 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
     // path depends on that rewrite.
     if (patched)
     {
-        setProperty("AWDLUmiSelfPatched", patched, 32);
+        ITL_DIAG(setProperty("AWDLUmiSelfPatched", patched, 32));
         char selfText[24];
         snprintf(selfText, sizeof(selfText), "%02x:%02x:%02x:%02x:%02x:%02x",
                  localFrameAddress[0], localFrameAddress[1], localFrameAddress[2],
                  localFrameAddress[3], localFrameAddress[4], localFrameAddress[5]);
-        setProperty("AWDLUmiLocal", selfText, 24);
+        ITL_DIAG(setProperty("AWDLUmiLocal", selfText, 24));
     }
     // Read-only: the real-time-group TLV exactly as the peer manager built it. TLV 0x1f is
     // assembled from the peer's cached group state, so the question is whether that cache is
     // populated at the moment macOS hands the body over. Nothing here rewrites the frame.
-    setProperty("AWDLUmiOpt16", (uint32_t)options, 32);
+    ITL_DIAG(setProperty("AWDLUmiOpt16", (uint32_t)options, 32));
     for (size_t tlvOff = 0; tlvOff + 20 <= length; ++tlvOff)
     {
         if (local[tlvOff] != 0x1f || local[tlvOff + 1] != 0x11 || local[tlvOff + 2] != 0)
@@ -1610,8 +1653,8 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
         for (size_t i = 0; i < 17; ++i)
             snprintf(tlvHex + 3 * i, 4, "%02x ", local[tlvOff + 3 + i]);
         tlvHex[3 * 17] = '\0';
-        setProperty("AWDLUmi1f", tlvHex);
-        setProperty("AWDLUmi1fOff", (uint32_t)tlvOff, 32);
+        ITL_DIAG(setProperty("AWDLUmi1f", tlvHex));
+        ITL_DIAG(setProperty("AWDLUmi1fOff", (uint32_t)tlvOff, 32));
         break;
     }
     if (options & 8)
@@ -1643,9 +1686,9 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
         char peerText[32];
         snprintf(peerText, sizeof(peerText), "%02x:%02x:%02x:%02x:%02x:%02x",
                  peer[0], peer[1], peer[2], peer[3], peer[4], peer[5]);
-        setProperty("AWDLUmiPeer", peerText);
-        setProperty("AWDLUmiLen", (uint32_t)length, 32);
-        setProperty("AWDLUmiHead", hex);
+        ITL_DIAG(setProperty("AWDLUmiPeer", peerText));
+        ITL_DIAG(setProperty("AWDLUmiLen", (uint32_t)length, 32));
+        ITL_DIAG(setProperty("AWDLUmiHead", hex));
     }
 }
 
@@ -1677,7 +1720,7 @@ bool AWDLInterface::reofferUnicastMI(uint64_t nowUS)
     lastOfferUS = nowUS;
     IOLockUnlock(configurationLock);
     __atomic_store_n(&awdlUmiPending, 1U, __ATOMIC_SEQ_CST);
-    setProperty("AWDLUmiReoffers", ++awdlUmiReoffers, 32);
+    ITL_DIAG(setProperty("AWDLUmiReoffers", ++awdlUmiReoffers, 32));
     return true;
 }
 
@@ -1715,15 +1758,15 @@ bool AWDLInterface::takeUnicastMI(uint8_t *output, size_t capacity, size_t *writ
     publishUnicastMI();
     // Read-only evidence: whether the stored body survived the TLV build and what the first bytes
     // of the frame we are about to hand to the radio look like.
-    setProperty("AWDLUmiTakeLen", (uint32_t)length, 32);
-    setProperty("AWDLUmiBuilt", built ? 1 : 0, 32);
+    ITL_DIAG(setProperty("AWDLUmiTakeLen", (uint32_t)length, 32));
+    ITL_DIAG(setProperty("AWDLUmiBuilt", built ? 1 : 0, 32));
     {
         const size_t shown = built && *written > 32 ? 32 : (built ? *written : 0);
         char hex[3 * 32 + 1];
         for (size_t i = 0; i < shown; ++i)
             snprintf(hex + 3 * i, 4, "%02x ", output[i]);
         hex[3 * shown] = '\0';
-        setProperty("AWDLUmiFrameHead", hex);
+        ITL_DIAG(setProperty("AWDLUmiFrameHead", hex));
     }
     return built;
 }
@@ -1809,9 +1852,9 @@ void AWDLInterface::postPendingUnicastMIAck()
         IOLockLock(configurationLock);
         const unsigned posted = ++umiAckPosts;
         IOLockUnlock(configurationLock);
-        setProperty("AWDLAfAckPosts", posted, 32);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiAckLatched",
-                                                        static_cast<uint32_t>(1), 32);
+        ITL_DIAG(setProperty("AWDLAfAckPosts", posted, 32));
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDLUmiAckLatched",
+                                                        static_cast<uint32_t>(1), 32));
     }
     // 2026-12-08 later: clearing the ensemble state word here was wrong — the group did form
     // ("Done with traffic registration") and then native tore it down 2 s later ("Request to
@@ -1821,14 +1864,61 @@ void AWDLInterface::postPendingUnicastMIAck()
     publishUnicastMI();
 }
 
+// Fallback only, and off by default: reporting our own UMI back as the answer does not move
+// [peerManager+0x102ac] to 2 by itself, so it cannot turn a failed registration into a real one —
+// it only hides whether the peer actually answered. The real source is the peer's first data-path
+// frame (see ItlLLWInterface::wants). Enable with -itlawdlumisynthon to force a report once most
+// of the 700 ms window is gone with no answer.
+void AWDLInterface::maybePostSyntheticUmiAck()
+{
+    static int synthEnabled = -1;
+    if (synthEnabled < 0)
+    {
+        char none[8];
+        synthEnabled = PE_parse_boot_argn("-itlawdlumisynthon", none, sizeof(none)) ? 1 : 0;
+    }
+    if (!synthEnabled || !configurationLock || awdlUmiAckLatchDone)
+        return;
+    if (__atomic_load_n(&umiAckPendingValid, __ATOMIC_SEQ_CST))
+        return;
+    uint64_t untilUS = 0;
+    uint8_t peer[6] = {};
+    {
+        IOLockLock(configurationLock);
+        untilUS = umiAckUntilUS;
+        memcpy(peer, umiAckPeer, sizeof(peer));
+        IOLockUnlock(configurationLock);
+    }
+    if (!untilUS)
+        return;
+    const uint64_t nowUS = uptimeMicroseconds();
+    // A tick can land anywhere around the 700 ms window: answer once at most 300 ms of it is left,
+    // and treat a window that ended more than 3 s ago as a leftover from an earlier attempt.
+    if (nowUS + 300000ULL < untilUS)
+        return;
+    if (nowUS > untilUS + 3000000ULL)
+    {
+        IOLockLock(configurationLock);
+        umiAckUntilUS = 0;
+        IOLockUnlock(configurationLock);
+        return;
+    }
+    IOLockLock(configurationLock);
+    umiAckUntilUS = 0;
+    memcpy(umiAckPending, peer, sizeof(umiAckPending));
+    ++umiAckSynth;
+    IOLockUnlock(configurationLock);
+    __atomic_store_n(&umiAckPendingValid, true, __ATOMIC_SEQ_CST);
+}
+
 void AWDLInterface::publishUnicastMI()
 {
     char text[160];
     snprintf(text, sizeof(text),
-             "requests %u rejected %u replaced %u sent %u acked %u stale %u build-failed %u on-dwell %u",
-             umiRequests, umiRejected, umiReplaced, umiSent, umiAckPosts, umiStale, umiBuildFailed,
-             umiOnDwell);
-    setProperty("AWDLUmi", text);
+             "requests %u rejected %u replaced %u sent %u acked %u (synth %u) stale %u build-failed %u on-dwell %u",
+             umiRequests, umiRejected, umiReplaced, umiSent, umiAckPosts, umiAckSynth, umiStale,
+             umiBuildFailed, umiOnDwell);
+    ITL_DIAG(setProperty("AWDLUmi", text));
 }
 
 IOReturn AWDLInterface::setAWDL_OOB_AUTO_REQUEST(apple80211_awdl_oob_request *data)
@@ -1852,7 +1942,7 @@ IOReturn AWDLInterface::setAWDL_OOB_AUTO_REQUEST(apple80211_awdl_oob_request *da
         char text[96];
         snprintf(text, sizeof(text), "bitmap 0x%08x offset %u us options 0x%x changes %u", bitmap,
                  offset, options, awdlMiBitmapChanges);
-        setProperty("AWDLMiRequest", text);
+        ITL_DIAG(setProperty("AWDLMiRequest", text));
         storeMasterIndication(data);
     }
     return result;
@@ -1867,7 +1957,7 @@ void AWDLInterface::storeMasterIndication(const apple80211_awdl_oob_request *dat
     memcpy(&source, raw + 0x30, sizeof(source));
     auto reject = [&]() {
         ++masterIndicationRejected;
-        setProperty("AWDLMiRejected", masterIndicationRejected, 32);
+        ITL_DIAG(setProperty("AWDLMiRejected", masterIndicationRejected, 32));
     };
     // The source is always a kernel buffer from the peer manager and never exceeds its capacity.
     if (reinterpret_cast<uintptr_t>(source) < 0xffffff8000000000ULL)
@@ -1928,7 +2018,7 @@ void AWDLInterface::storeMasterIndication(const apple80211_awdl_oob_request *dat
         masterIndicationSampledLength = length;
         if (auto *sample = OSData::withBytes(local, length))
         {
-            setProperty("AWDLMiSample", sample);
+            ITL_DIAG(setProperty("AWDLMiSample", sample));
             sample->release();
         }
     }
@@ -2024,7 +2114,7 @@ bool AWDLInterface::buildMITLVs(const uint8_t *mi, size_t miLength, uint8_t *out
     }
     else
     {
-        setProperty("AWDLMiBuildFailed", true);
+        ITL_DIAG(setProperty("AWDLMiBuildFailed", true));
     }
     IOFree(scratch, capacity);
     return built && length <= capacity;
@@ -2035,19 +2125,19 @@ IOReturn AWDLInterface::setAWDL_SYNC_ENABLED(apple80211_awdl_sync_enabled *data)
     const IOReturn result = nativeState.setEnabled(data);
     if (result == kIOReturnUnsupported)
     {
-        setProperty("AWDLActivationBlocked", "radio-transport-unimplemented");
+        ITL_DIAG(setProperty("AWDLActivationBlocked", "radio-transport-unimplemented"));
         return unsupported("setAWDL_SYNC_ENABLED");
     }
     if (result == kIOReturnSuccess && nativeState.accept)
     {
-        setProperty("AWDLSyncEnabledRequested", data->enabled, 32);
+        ITL_DIAG(setProperty("AWDLSyncEnabledRequested", data->enabled, 32));
         awdlSyncOn = data->enabled ? 1 : 0;
         // The peer manager exists at this point. Refusal reasons live behind these flags.
         if (data->enabled && debugFlagsWanted && !debugFlagsSet)
         {
             debugFlagsSet = true;
             setDebugFlags(~0ULL, 0);
-            setProperty("AWDLDebugFlagsSet", true);
+            ITL_DIAG(setProperty("AWDLDebugFlagsSet", true));
         }
     }
     return result;
@@ -2058,11 +2148,11 @@ IOReturn AWDLInterface::setAWDL_SYNC_STATE(apple80211_awdl_sync_state *data)
     const IOReturn result = nativeState.setState(data);
     if (result == kIOReturnUnsupported)
     {
-        setProperty("AWDLActivationBlocked", "radio-transport-unimplemented");
+        ITL_DIAG(setProperty("AWDLActivationBlocked", "radio-transport-unimplemented"));
         return unsupported("setAWDL_SYNC_STATE");
     }
     if (result == kIOReturnSuccess && nativeState.accept)
-        setProperty("AWDLSyncStateRequested", data->state, 32);
+        ITL_DIAG(setProperty("AWDLSyncStateRequested", data->state, 32));
     return result;
 }
 
@@ -2110,18 +2200,18 @@ void AWDLInterface::publishRequestedSequence()
     char header[96];
     snprintf(header, sizeof(header), "len=%u enc=%u step=%u dup=%u fill=%u", copy.length,
              copy.encoding, copy.step_count, copy.duplicate_count, copy.fill_channel);
-    setProperty("AWDLReqSeqHeader", header);
+    ITL_DIAG(setProperty("AWDLReqSeqHeader", header));
     if (auto *list = OSData::withBytes(channels, entries))
     {
-        setProperty("AWDLReqSeqChannels", list);
+        ITL_DIAG(setProperty("AWDLReqSeqChannels", list));
         list->release();
     }
     if (auto *raw = OSData::withBytes(&copy, unsigned(sizeof(copy))))
     {
-        setProperty("AWDLReqSeqRaw", raw);
+        ITL_DIAG(setProperty("AWDLReqSeqRaw", raw));
         raw->release();
     }
-    setProperty("AWDLReqSeqSets", ++requestedSequenceSets, 32);
+    ITL_DIAG(setProperty("AWDLReqSeqSets", ++requestedSequenceSets, 32));
     if (entries == 16 && copy.step_count == 3)
     { // macOS's plan hand-off
         ++awdlPlanVersion;
@@ -2139,7 +2229,7 @@ IOReturn AWDLInterface::setAWDL_MASTER_CHANNEL(apple80211_awdl_master_channel *d
     apple80211_awdl_master_channel copy{};
     if (result == kIOReturnSuccess &&
         readRequested(requested_AWDL_MASTER_CHANNEL, &copy) == kIOReturnSuccess)
-        setProperty("AWDLReqMasterChannel", copy.master_channel, 32);
+        ITL_DIAG(setProperty("AWDLReqMasterChannel", copy.master_channel, 32));
     return result;
 }
 
@@ -2152,7 +2242,7 @@ AWDLInterface::setAWDL_SECONDARY_MASTER_CHANNEL(apple80211_awdl_secondary_master
     if (result == kIOReturnSuccess &&
         readRequested(requested_AWDL_SECONDARY_MASTER_CHANNEL, &copy) == kIOReturnSuccess)
     {
-        setProperty("AWDLReqSecondaryMasterChannel", copy.secondary_master_channel, 32);
+        ITL_DIAG(setProperty("AWDLReqSecondaryMasterChannel", copy.secondary_master_channel, 32));
         awdlReqSecondaryMaster = copy.secondary_master_channel;
     }
     return result;
@@ -2174,8 +2264,8 @@ IOReturn AWDLInterface::setAWDL_SYNC_FRAME_TEMPLATE(apple80211_awdl_sync_frame_t
 
     if (result == kIOReturnSuccess)
     {
-        setProperty("AWDLTemplateStored", data->payload_len != 0);
-        setProperty("AWDLLastStoredRequest", "AWDL_SYNC_FRAME_TEMPLATE");
+        ITL_DIAG(setProperty("AWDLTemplateStored", data->payload_len != 0));
+        ITL_DIAG(setProperty("AWDLLastStoredRequest", "AWDL_SYNC_FRAME_TEMPLATE"));
     }
     return result;
 }
@@ -2324,7 +2414,7 @@ void AWDLInterface::observeDataFrame(const uint8_t *frame, size_t length)
                         ++dataDelivered;
                         ++awdlRxDelivered;
                         if (dataDelivered == 1 || !(dataDelivered % 16))
-                            setProperty("AWDLDataDelivered", dataDelivered, 32);
+                            ITL_DIAG(setProperty("AWDLDataDelivered", dataDelivered, 32));
                         return;
                     }
 
@@ -2416,17 +2506,18 @@ IOReturn AWDLInterface::receiveManagementFrame(IO80211Controller *controller,
     {
         static uint32_t rxSeen, rxStored, rxReplies;
         ++rxSeen;
-        setProperty("AWDLMgmtRxSeen", rxSeen, 32);
+        ITL_DIAG(setProperty("AWDLMgmtRxSeen", rxSeen, 32));
         // Track whatever peer the traffic registration asked us to serve: its action replies
         // (AF status, UMI status) come addressed to this interface, its master indications do not.
         const uint8_t *probePeer = awdlRtPeerAddr;
         const bool peerKnown = probePeer[0] || probePeer[1] || probePeer[2] || probePeer[3] ||
                                probePeer[4] || probePeer[5];
+        (void)peerKnown;   // 仅探针使用
         const bool toUs = frame && length > 24 && memcmp(frame + 4, localFrameAddress, 6) == 0;
         if (toUs)
         {
             ++rxReplies;
-            setProperty("AWDLMgmtRxReplySeen", rxReplies, 32);
+            ITL_DIAG(setProperty("AWDLMgmtRxReplySeen", rxReplies, 32));
             // The transmitter of a frame addressed to this interface is the station an RTG
             // session is for (the iPad during Sidecar). macOS's registration arrives with a zero
             // peer address, so this is the identity the peer cache and the group are keyed on.
@@ -2444,12 +2535,12 @@ IOReturn AWDLInterface::receiveManagementFrame(IO80211Controller *controller,
                 if (!awdlRtgSelfConfirmed)
                 {
                     awdlRtgSelfConfirmed = true;
-                    setProperty("AWDLRTGTableCount", 1, 32);
+                    ITL_DIAG(setProperty("AWDLRTGTableCount", 1, 32));
                 }
             }
             if (memcmp(frame + 10, umiPeer, 6) == 0)
             {
-                setProperty("AWDLRTGConfirmCount", ++rtgConfirmCount, 32);
+                ITL_DIAG(setProperty("AWDLRTGConfirmCount", ++rtgConfirmCount, 32));
                 // A peer that has taken the group echoes TLV 1f back; look for it in its replies so
                 // acceptance is measured instead of assumed.
                 for (size_t off = 24; off + 20 <= (size_t)length; ++off)
@@ -2457,12 +2548,12 @@ IOReturn AWDLInterface::receiveManagementFrame(IO80211Controller *controller,
                     if (frame[off] != 0x1f || frame[off + 1] != 0x11 || frame[off + 2] != 0)
                         continue;
                     static uint32_t rxRtgTlv;
-                    setProperty("AWDLMgmtRxRtgTlv", ++rxRtgTlv, 32);
+                    ITL_DIAG(setProperty("AWDLMgmtRxRtgTlv", ++rxRtgTlv, 32));
                     char rtg[64];
                     for (size_t i = 0; i < 17; ++i)
                         snprintf(rtg + 3 * i, 4, "%02x ", frame[off + 3 + i]);
                     rtg[3 * 16 + 2] = '\0';
-                    setProperty("AWDLMgmtRxRtgBody", rtg);
+                    ITL_DIAG(setProperty("AWDLMgmtRxRtgBody", rtg));
                     break;
                 }
             }
@@ -2476,11 +2567,11 @@ IOReturn AWDLInterface::receiveManagementFrame(IO80211Controller *controller,
             hex[3 * shown] = '\0';
             char key[32];
             snprintf(key, sizeof(key), "AWDLMgmtRxAf%u", rxStored);
-            setProperty(key, hex);
+            ITL_DIAG(setProperty(key, hex));
             snprintf(key, sizeof(key), "AWDLMgmtRxAf%uLen", rxStored);
-            setProperty(key, (uint32_t)length, 32);
+            ITL_DIAG(setProperty(key, (uint32_t)length, 32));
             ++rxStored;
-            setProperty("AWDLMgmtRxAfCount", rxStored, 32);
+            ITL_DIAG(setProperty("AWDLMgmtRxAfCount", rxStored, 32));
         }
     }
     uint32_t band = APPLE80211_C_FLAG_5GHZ;
@@ -2492,7 +2583,7 @@ IOReturn AWDLInterface::receiveManagementFrame(IO80211Controller *controller,
         ++managementSubmissions;
         // Count submissions only; native peer acceptance would need separate evidence.
         if (managementSubmissions == 1 || !(managementSubmissions % 100))
-            setProperty("AWDLManagementSubmissions", managementSubmissions, 32);
+            ITL_DIAG(setProperty("AWDLManagementSubmissions", managementSubmissions, 32));
     }
     return result;
 }
@@ -2516,7 +2607,7 @@ void AWDLInterface::noteQueueState(const char *key)
             used += size_t(r) < rem ? size_t(r) : rem;
         }
     }
-    setProperty(key, state);
+    ITL_DIAG(setProperty(key, state));
 }
 
 // Buffer size for the awdl0 packet pools (used by PoolOptions in initializeNetwork).
@@ -2562,7 +2653,7 @@ void AWDLInterface::noteTransmit(IOSkywalkPacket *const *packets, UInt32 count)
     transmitSampled = true;
     if (auto *sample = OSData::withBytes(bytes, min(length, 128U)))
     {
-        setProperty("AWDLTxSample", sample);
+        ITL_DIAG(setProperty("AWDLTxSample", sample));
         sample->release();
     }
 }
@@ -2878,7 +2969,7 @@ bool AWDLInterface::serviceTransmit()
         }
         else
         {
-            setProperty("AWDLTxCompleteLastError", result, 32);
+            ITL_DIAG(setProperty("AWDLTxCompleteLastError", result, 32));
         }
     }
     if (transmitCompleted != transmitLastPublished)
@@ -2896,7 +2987,7 @@ bool AWDLInterface::serviceTransmit()
         publishAirportU32(this, props5, nitems(props5));
         if (auto *depths = OSData::withBytes(transmitDepthBins, sizeof(transmitDepthBins)))
         {
-            setProperty("AWDLTxDepthBins", depths);
+            ITL_DIAG(setProperty("AWDLTxDepthBins", depths));
             depths->release();
         }
     }
@@ -2925,8 +3016,8 @@ UInt32 AWDLInterface::deferReceive(OSObject *owner, IOSkywalkRxSubmissionQueue *
     {
         ++interface->receiveSupplyCallbacks;
         if (interface->receiveSupplyCallbacks == 1 || !(interface->receiveSupplyCallbacks % 64))
-            interface->setProperty("AWDLRxSupplyCallbacks", interface->receiveSupplyCallbacks,
-                                   32);
+            ITL_DIAG(interface->setProperty("AWDLRxSupplyCallbacks", interface->receiveSupplyCallbacks,
+                                   32));
     }
     return 0;
 }
@@ -2947,7 +3038,7 @@ void AWDLInterface::drainTransmitDone()
                 packetQueues[1], reinterpret_cast<void *const *>(transmitDone), count, 0);
             if (result != kIOReturnSuccess)
             {
-                setProperty("AWDLTxCompleteLastError", result, 32);
+                ITL_DIAG(setProperty("AWDLTxCompleteLastError", result, 32));
                 break;
             }
             transmitDoneCount -= count;
@@ -2958,7 +3049,7 @@ void AWDLInterface::drainTransmitDone()
     }
     // Anything left can no longer be completed; never hand it to a later queue.
     if (transmitDoneCount)
-        setProperty("AWDLTxAbandonedAtStop", transmitDoneCount, 32);
+        ITL_DIAG(setProperty("AWDLTxAbandonedAtStop", transmitDoneCount, 32));
     transmitDoneCount = 0;
 }
 
@@ -3062,10 +3153,10 @@ void AWDLInterface::noteClientEvent(const char *what, IOService *client, long re
                 text->release();
             }
         }
-        setProperty("AWDLClientEvents", list);
+        ITL_DIAG(setProperty("AWDLClientEvents", list));
         list->release();
     }
-    setProperty("AWDLClientEventCount", clientEventCount, 32);
+    ITL_DIAG(setProperty("AWDLClientEventCount", clientEventCount, 32));
     IOLockUnlock(lock);
 }
 
@@ -3142,8 +3233,8 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
 {
     auto stage = [this, controller](const char *name)
     {
-        setProperty("AWDLNetworkStage", name);
-        controller->setProperty("AWDLNetworkStage", name);
+        ITL_DIAG(setProperty("AWDLNetworkStage", name));
+        ITL_DIAG(controller->setProperty("AWDLNetworkStage", name));
     };
     auto fail = [this, controller](IOReturn result)
     {
@@ -3177,7 +3268,7 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
         };
         publishAirportU32(this, props6, nitems(props6));
     }
-    setProperty("AWDLConfigurationMode", "requested-only");
+    ITL_DIAG(setProperty("AWDLConfigurationMode", "requested-only"));
     stage("starting");
     if (!IO80211AWDLProtocol::start(controller))
     {
@@ -3222,10 +3313,10 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
     if (PE_parse_boot_argn("awdlpooltype", &requestedPoolType, sizeof(requestedPoolType)) &&
         requestedPoolType >= 0 && requestedPoolType <= 2)
         poolType = UInt32(requestedPoolType);
-    setProperty("AWDLPoolType", poolType, 32);
+    ITL_DIAG(setProperty("AWDLPoolType", poolType, 32));
     txPool = IOSkywalkPacketBufferPool::withName("itlwm-awdl-tx", this, poolType, &txOptions);
     rxPool = IOSkywalkPacketBufferPool::withName("itlwm-awdl-rx", this, poolType, &options);
-    setProperty("AWDLTxPoolPackets", txPoolPackets, 32);
+    ITL_DIAG(setProperty("AWDLTxPoolPackets", txPoolPackets, 32));
     if (!txPool || !rxPool)
         return fail(kIOReturnNoMemory);
 
@@ -3256,7 +3347,7 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
             auto *pool = reinterpret_cast<SkyPoolView *>(nativePool);
             SkyPacketView *packet = nullptr;
             const IOReturn allocation = pool->allocatePacket(1, &packet, 1);
-            setProperty(key, allocation, 32);
+            ITL_DIAG(setProperty(key, allocation, 32));
             if (allocation != kIOReturnSuccess || !packet)
                 return;
             const IOReturn prepared = packet->prepareWithQueue(queue, 0, 0);
@@ -3320,14 +3411,14 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
                 };
                 for (const auto &field : fields)
                     add(field.name, field.value);
-                setProperty(nativePool == txPool ? "AWDLTxPoolDetails" : "AWDLRxPoolDetails",
-                            details);
+                ITL_DIAG(setProperty(nativePool == txPool ? "AWDLTxPoolDetails" : "AWDLRxPoolDetails",
+                            details));
                 details->release();
             }
             const bool ok = prepared == kIOReturnSuccess && completed == kIOReturnSuccess &&
                             count == 1 && initialLength == 0 && set == kIOReturnSuccess &&
                             length == 56 && copied && reset == kIOReturnSuccess;
-            setProperty(key, ok ? "lease-roundtrip-ok" : "lease-check-failed");
+            ITL_DIAG(setProperty(key, ok ? "lease-roundtrip-ok" : "lease-check-failed"));
             const AirportU32Property props7[] = {
             {"AWDLPoolProbeBufferCount", count},
             {"AWDLPoolProbeLength", length}
@@ -3411,9 +3502,9 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
         parkedFrameCount = min(transmitFrameCount, parkedFrameMax);
         parkedFrames =
             static_cast<TransmitFrame *>(IOMalloc(sizeof(TransmitFrame) * parkedFrameCount));
-        setProperty("AWDLTxParkFrames", parkedFrames ? parkedFrameCount : 0, 32);
+        ITL_DIAG(setProperty("AWDLTxParkFrames", parkedFrames ? parkedFrameCount : 0, 32));
         dataTransmitEnabled = transmitFrames != nullptr;
-        setProperty("AWDLTxQueueFrames", transmitFrameCount, 32);
+        ITL_DIAG(setProperty("AWDLTxQueueFrames", transmitFrameCount, 32));
     }
     int queueEnable = 0;
     if (PE_parse_boot_argn("-awdlqueueenable", &queueEnable, sizeof(queueEnable)) ||
@@ -3441,40 +3532,40 @@ IO80211VirtualInterface *AirportItlwm::createVirtualInterface(ether_addr *addres
         AWDLInterface *interface = new AWDLInterface;
         if (interface == nullptr)
         {
-            setProperty("LLWFactoryStage", "allocation-failed");
+            ITL_DIAG(setProperty("LLWFactoryStage", "allocation-failed"));
             return nullptr;
         }
         if (!interface->init(this, address, role, "llw"))
         {
-            setProperty("LLWFactoryStage", "initialization-failed");
+            ITL_DIAG(setProperty("LLWFactoryStage", "initialization-failed"));
             interface->release();
             return nullptr;
         }
-        setProperty("LLWFactoryStage", "initialized");
+        ITL_DIAG(setProperty("LLWFactoryStage", "initialized"));
         return interface;
     }
 #if defined(AWDL_NATIVE)
     if (awdlInterfaceTest && role == APPLE80211_VIF_AWDL)
     {
-        setProperty("AWDLFactoryStage", "entered");
+        ITL_DIAG(setProperty("AWDLFactoryStage", "entered"));
         if (!address)
             return nullptr;
         AWDLInterface *interface = new AWDLInterface;
         if (!interface)
         {
-            setProperty("AWDLFactoryStage", "allocation-failed");
+            ITL_DIAG(setProperty("AWDLFactoryStage", "allocation-failed"));
             return nullptr;
         }
         if (!interface->init(this, address, role, "awdl"))
         {
-            setProperty("AWDLFactoryStage", "initialization-failed");
+            ITL_DIAG(setProperty("AWDLFactoryStage", "initialization-failed"));
             interface->release();
             return nullptr;
         }
         if (featureEnabled("-awdlnativeup"))
             interface->acceptNativeRequests();
-        interface->setProperty("AWDLInterfaceBuild", AWDL_BUILD_TAG);
-        setProperty("AWDLFactoryStage", "initialized");
+        ITL_DIAG(interface->setProperty("AWDLInterfaceBuild", AWDL_BUILD_TAG));
+        ITL_DIAG(setProperty("AWDLFactoryStage", "initialized"));
         return interface;
     }
 #endif
@@ -3531,7 +3622,7 @@ IOReturn AirportItlwm::receiveAWDLActionFrame(mbuf_t packet, size_t frameLength,
     const auto result = interface->receiveManagementFrame(
         this, static_cast<const uint8_t *>(mbuf_data(packet)), frameLength, channel, rssi);
     if (result != kIOReturnSuccess)
-        setProperty("AWDLManagementLastError", static_cast<uint32_t>(result), 32);
+        ITL_DIAG(setProperty("AWDLManagementLastError", static_cast<uint32_t>(result), 32));
     interface->release();
     if (!--awdlManagementActive)
         _fWorkloop->commandWakeup(&awdlManagementActive);
@@ -3577,25 +3668,26 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
             reason = "controller-not-ready";
         else
             reason = "no-native-interface";
-        setProperty("AWDLSyncProbeStage", reason);
+        ITL_DIAG(setProperty("AWDLSyncProbeStage", reason));
         return kIOReturnNotReady;
     }
     auto *snapshot = IONew(AWDLInterface::FrameConfiguration, 1);
     if (!snapshot)
     {
-        setProperty("AWDLSyncProbeStage", "no-memory");
+        ITL_DIAG(setProperty("AWDLSyncProbeStage", "no-memory"));
         return kIOReturnNoMemory;
     }
     auto *interface = static_cast<AWDLInterface *>(fAWDLInterface);
     interface->retain();
     // Report any unicast-MI answer recorded by the receive path. This builder runs in the work
     // loop, which is where io80211 expects to be called back from.
+    interface->maybePostSyntheticUmiAck();
     interface->postPendingUnicastMIAck();
     const auto status = interface->copyFrameConfiguration(snapshot);
     if (status != kIOReturnSuccess)
     {
         interface->release();
-        setProperty("AWDLSyncProbeStage", "snapshot-not-ready");
+        ITL_DIAG(setProperty("AWDLSyncProbeStage", "snapshot-not-ready"));
         IODelete(snapshot, AWDLInterface::FrameConfiguration, 1);
         return status;
     }
@@ -3605,10 +3697,10 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     {
         const uint64_t nowUS = uptimeMicroseconds();
         const bool rtgLive = itlAwdlRtgActive(nowUS);
-        setProperty("AWDLRealTimeMode", rtgLive ? "TRUE" : "FALSE");
+        ITL_DIAG(setProperty("AWDLRealTimeMode", rtgLive ? "TRUE" : "FALSE"));
         // Occupancy of the schedule being built right now, not a running total.
-        setProperty("AWDLRealTimeSlots", rtgLive ? 1 : 0, 32);
-        setProperty("AWDLRtgSlotWrites", awdlSchedRtgSlots, 32);
+        ITL_DIAG(setProperty("AWDLRealTimeSlots", rtgLive ? 1 : 0, 32));
+        ITL_DIAG(setProperty("AWDLRtgSlotWrites", awdlSchedRtgSlots, 32));
     }
     uint8_t execSlots[16];
     bool exec = executePlan(execSlots);
@@ -3643,9 +3735,9 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
         if (!isMI)
             ++awdlSyncMIMissing;
     }
-    setProperty("AWDLSyncProbeTemplateLength", snapshot->templateLength, 32);
-    setProperty("AWDLSyncProbeStage", "snapshot-copied");
-    setProperty("AWDLRequestedTimingPresent", snapshot->hasRequestedTiming);
+    ITL_DIAG(setProperty("AWDLSyncProbeTemplateLength", snapshot->templateLength, 32));
+    ITL_DIAG(setProperty("AWDLSyncProbeStage", "snapshot-copied"));
+    ITL_DIAG(setProperty("AWDLRequestedTimingPresent", snapshot->hasRequestedTiming));
     const AirportU32Property props8[] = {
     {"AWDLRequestedAWLength", snapshot->parameters.availability_window_length},
     {"AWDLRequestedAWPeriod", snapshot->parameters.availability_window_period}
@@ -3653,7 +3745,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     publishAirportU32(this, props8, nitems(props8));
     // The 24th byte of AWDL_SYNC_PARAMS (see apple80211_ioctl.h): published for observation;
     // nothing acts on it.
-    setProperty("AWDLRequestedNonElectionMaster", snapshot->parameters.non_election_master, 32);
+    ITL_DIAG(setProperty("AWDLRequestedNonElectionMaster", snapshot->parameters.non_election_master, 32));
     // Reject conflicting native channel-sequence TLVs instead of claiming
     // the requested sequence was applied in this fixed-channel test.
     bool valid = true;
@@ -3700,7 +3792,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
             snapshot->address, uint8_t(fixedChannelNumber()), uint8_t(classifyChannel()),
             isTwoStream(), exec ? execSlots : nullptr, elect ? &electAdvert : nullptr))
     {
-        setProperty("AWDLPeerTLVs", "not-added");
+        ITL_DIAG(setProperty("AWDLPeerTLVs", "not-added"));
         ++awdlSyncPeerTLVsRefused;
     }
     uint8_t sync[73];
@@ -3719,9 +3811,25 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     uint16_t clockInitialAW = 0;
     if (elect)
         AWDL::clockEpoch(electClock, nowUS, &clockEpochUS, &clockInitialAW);
+    // TLV 18 must announce the same entry count as the peer's own table. macOS reports
+    // "Mismatching channel sequence slots with peer" and reshuffles the plan every cycle
+    // while the two counts differ, and each reshuffle is a window the peer's RTG action
+    // frame cannot be heard in. The count comes from the peer's table (0 = not heard yet,
+    // keep the 16-entry form). -awdlschedadaptslots=0 pins the old fixed count.
+    static int adaptSlots = -1;
+    if (adaptSlots < 0)
+    {
+        int off = 0;
+        adaptSlots = PE_parse_boot_argn("-awdlschedadaptslots", &off, sizeof(off)) && off == 0 ? 0 : 1;
+    }
+    const unsigned peerSlots = awdlPeerSlotAnnounced;
+    const unsigned slotCount =
+        (adaptSlots && peerSlots >= 1 && peerSlots <= 16) ? peerSlots : 16u;
     const auto schedule =
         AWDL::buildLocalFixedSchedule(settings, clockEpochUS, nowUS, clockInitialAW, sync,
-                                         sizeof(sync), &syncLength, exec ? execSlots : nullptr);
+                                         sizeof(sync), &syncLength, exec ? execSlots : nullptr,
+                                         slotCount);
+    ITL_DIAG(setProperty("AWDLPeerSlotAnnounced", slotCount, 32));
     mbuf_t result = nullptr;
     // Every frame failure has its own stage and return code, so one snapshot identifies it.
     IOReturn error = kIOReturnBadArgument;
@@ -3773,7 +3881,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
                 awdlProbeSequence = uint16_t((awdlProbeSequence + (isUMI ? 2 : 1)) & 4095);
                 if (isUMI)
                     interface->noteUnicastMISent();
-                setProperty("AWDLSyncProbeFrameLength", length, 32);
+                ITL_DIAG(setProperty("AWDLSyncProbeFrameLength", length, 32));
             }
             else
                 mbuf_freem(result);
@@ -3784,7 +3892,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     // A failed frame still advances the sequence, so a failing MI does not pin the alternation.
     if (error != kIOReturnSuccess)
         awdlProbeSequence = uint16_t((awdlProbeSequence + 1) & 4095);
-    setProperty("AWDLSyncProbeStage", error == kIOReturnSuccess ? "frame-built" : stage);
+    ITL_DIAG(setProperty("AWDLSyncProbeStage", error == kIOReturnSuccess ? "frame-built" : stage));
     awdlLastBuildMI = error == kIOReturnSuccess && isMI && !isUMI;
     if (error == kIOReturnSuccess)
     {
@@ -3817,7 +3925,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
             {"AWDLSyncFailed", awdlSyncFailed},
         };
         for (const auto &entry : counters)
-            setProperty(entry.key, entry.value, 32);
+            ITL_DIAG(setProperty(entry.key, entry.value, 32));
     }
     return error;
 #else
@@ -4165,8 +4273,8 @@ static void itlReportAWDLData(AirportItlwm *self)
     {
         ++itlAwdlStatsWrongPm;
         itlAwdlStatsState = 1;
-        self->setProperty("AWDL_DataStats",
-                          "off: getPeerManager() didn't return an IO80211AWDLPeerManager");
+        ITL_DIAG(self->setProperty("AWDL_DataStats",
+                          "off: getPeerManager() didn't return an IO80211AWDLPeerManager"));
         return;
     }
     uint8_t *state = *reinterpret_cast<uint8_t **>(pm + 0x18);
@@ -4298,7 +4406,7 @@ void AirportItlwm::reportInfraTraffic()
                  (unsigned long long)itlInfraSumByIn, (unsigned long long)itlInfraSumPkOut,
                  (unsigned long long)itlInfraSumByOut, (unsigned long long)itlInfraSumMcIn,
                  (unsigned long long)itlInfraSumMcOut);
-        setProperty("ITLInfraStats", s);
+        ITL_DIAG(setProperty("ITLInfraStats", s));
     }
 }
 
@@ -4337,7 +4445,7 @@ void AirportItlwm::publishRxErrors()
              s.is_rx_wrongbss, s.is_rx_notassoc, s.is_rx_tooshort, s.is_ht_rx_ba_winmiss,
              s.is_ht_rx_ba_dup, s.is_ht_rx_frame_below_ba_winstart, s.is_ht_rx_ba_agreements,
              s.is_ht_rx_ba_unauth);
-    setProperty("ItlwmRxErrors", text);
+    ITL_DIAG(setProperty("ItlwmRxErrors", text));
 }
 
 void AirportItlwm::watchdogAction(IOTimerEventSource *timer)
@@ -4376,7 +4484,7 @@ void AirportItlwm::watchdogAction(IOTimerEventSource *timer)
     {
         char aw[96];
         snprintf(aw, sizeof(aw), "posted %u idle %u", itlAwStartPosted, itlAwStartIdle);
-        setProperty("AWDL_AwStartPosts", aw);
+        ITL_DIAG(setProperty("AWDL_AwStartPosts", aw));
     }
     if (itlAwdlStatsState == 2 && itlAwStartWatch % 5 == 0)
     {
@@ -4387,7 +4495,7 @@ void AirportItlwm::watchdogAction(IOTimerEventSource *timer)
                  itlAwdlStatsCalls, itlAwdlStatsLastRx, itlAwdlStatsAdded, itlAwdlStatsLastTx,
                  itlAwdlStatsAddedTx, itlAwdlStatsNoPath, itlAwdlStatsWrongPm,
                  buildVerified() ? "" : " (-awdlanybuild)");
-        setProperty("AWDL_DataStats", st);
+        ITL_DIAG(setProperty("AWDL_DataStats", st));
     }
     publishRxErrors();
 #ifdef AIRPORT_WCL
@@ -4396,7 +4504,7 @@ void AirportItlwm::watchdogAction(IOTimerEventSource *timer)
         static uint32_t traceVersion = UINT32_MAX;
         static char traceText[3072];
         if (itlWCLTraceText(traceText, sizeof(traceText), &traceVersion))
-            setProperty("ItlwmWCLTrace", traceText);
+            ITL_DIAG(setProperty("ItlwmWCLTrace", traceText));
     }
 #endif
 #ifdef AIRPORT_WCL
@@ -4437,12 +4545,12 @@ bool AirportItlwm::init(OSDictionary *properties)
     int awdlBootValue = 0;
     // AirDrop starts only on a macOS build with a verified Wi-Fi stack (AWDLBuildGuard.cpp).
     awdlInterfaceTest = buildAllowed() && featureEnabled("-awdliface");
-    setProperty("AWDLBuildCheck", buildStatus());
+    ITL_DIAG(setProperty("AWDLBuildCheck", buildStatus()));
     // Since 0.7.0-alpha.2: whether the tested set is active without flags (read by
     // check_compat.sh).
-    setProperty("AWDLDefaults",
+    ITL_DIAG(setProperty("AWDLDefaults",
                 featureDefaults() ? "on: the tested set needs no Wi-Fi flags"
-                                  : "off (-awdlnodefaults): only the flags that are set count");
+                                  : "off (-awdlnodefaults): only the flags that are set count"));
     awdlRawSamples =
         kItlCleanBuild ? false
                        : PE_parse_boot_argn("-awdlsamples", &awdlBootValue, sizeof(awdlBootValue));
@@ -4450,13 +4558,13 @@ bool AirportItlwm::init(OSDictionary *properties)
     awdlCreateRequests = 0;
     awdlManagementInputEnabled = false;
     awdlManagementActive = 0;
-    setProperty("AWDLInterfaceBuild", AWDL_BUILD_TAG);
-    setProperty("AWDLInterfaceTestEnabled",
-                awdlInterfaceTest ? kOSBooleanTrue : kOSBooleanFalse);
+    ITL_DIAG(setProperty("AWDLInterfaceBuild", AWDL_BUILD_TAG));
+    ITL_DIAG(setProperty("AWDLInterfaceTestEnabled",
+                awdlInterfaceTest ? kOSBooleanTrue : kOSBooleanFalse));
     OSNumber *requests = OSNumber::withNumber(static_cast<UInt64>(0), 64);
     if (requests)
     {
-        setProperty("AWDLCreateRequests", requests);
+        ITL_DIAG(setProperty("AWDLCreateRequests", requests));
         requests->release();
     }
     power_state = 0;
@@ -4612,17 +4720,17 @@ static void itlMccProbeReadBios(IOPCIDevice *pci)
         return;
     auto *root = IORegistryEntry::getRegistryRoot();
     auto *acpi = OSDynamicCast(IOACPIPlatformDevice, pci->getProperty("acpi-device"));
-    root->setProperty("ITLMCCAcpiDevice", acpi ? "found" : "missing");
+    ITL_DIAG(root->setProperty("ITLMCCAcpiDevice", acpi ? "found" : "missing"));
     if (!acpi)
         return;
     auto read = [&](const char *method, const char *valueKey, const char *resultKey)
     {
         OSObject *value = nullptr;
         const IOReturn result = acpi->evaluateObject(method, &value);
-        root->setProperty(resultKey, result, 32);
+        ITL_DIAG(root->setProperty(resultKey, result, 32));
         if (value)
         {
-            root->setProperty(valueKey, value);
+            ITL_DIAG(root->setProperty(valueKey, value));
             value->release();
         }
     };
@@ -4658,16 +4766,16 @@ bool AirportItlwm::start(IOService *provider)
         if (started)
         {
             device->removeProperty("ItlwmStartLog");
-            device->setProperty("ItlwmStartResult", "started");
+            ITL_DIAG(device->setProperty("ItlwmStartResult", "started"));
         }
         else
         {
             if (OSArray *lines = itlLogCopySince(mark))
             {
-                device->setProperty("ItlwmStartLog", lines);
+                ITL_DIAG(device->setProperty("ItlwmStartLog", lines));
                 lines->release();
             }
-            device->setProperty("ItlwmStartResult", "failed");
+            ITL_DIAG(device->setProperty("ItlwmStartResult", "failed"));
         }
     }
     return started;
@@ -4751,10 +4859,10 @@ bool AirportItlwm::startDriver(IOService *provider)
                 UInt8 builtIn = 0;
                 if (OSData *builtInData = OSData::withBytes(&builtIn, sizeof(builtIn)))
                 { // released (audit P-A07)
-                    setProperty("built-in", builtInData);
+                    ITL_DIAG(setProperty("built-in", builtInData));
                     builtInData->release();
                 }
-                setProperty("DriverKitDriver", kOSBooleanFalse);
+                ITL_DIAG(setProperty("DriverKitDriver", kOSBooleanFalse));
 #ifdef AIRPORT_WCL
                 if (!initCCLogs())
                     return bail("start: CCLog init fail");
@@ -4832,14 +4940,14 @@ bool AirportItlwm::startDriver(IOService *provider)
                 {
                     extern uint32_t itlScanMaxOutTU;
                     bootRangeU32("itlwm_scanout", 120, 480, &itlScanMaxOutTU);
-                    setProperty("ItlwmScanMaxOutTU", itlScanMaxOutTU ? itlScanMaxOutTU : 120U, 32);
+                    ITL_DIAG(setProperty("ItlwmScanMaxOutTU", itlScanMaxOutTU ? itlScanMaxOutTU : 120U, 32));
                 }
                 // itlwm_lqmint=N (1..60 s): send WCL link-quality updates only on a 3 dB RSSI change or every N
                 // s.
                 {
                     extern uint32_t itlLqmMinIntervalSec;
                     bootRangeU32("itlwm_lqmint", 1, 60, &itlLqmMinIntervalSec);
-                    setProperty("ItlwmLqmMinIntervalSec", itlLqmMinIntervalSec, 32);
+                    ITL_DIAG(setProperty("ItlwmLqmMinIntervalSec", itlLqmMinIntervalSec, 32));
                 }
 #endif
                 stage = stAttach;
@@ -4953,8 +5061,8 @@ bool AirportItlwm::startDriver(IOService *provider)
                     fHalService->get80211Controller()->ic_flags |= IEEE80211_F_AUTO_JOIN;
                 // The HAL built its rate set at first firmware load; record the card's streams for
                 // -awdlcaps.
-                setProperty("ItlwmCardStreams",
-                            uint32_t(noteCardStreams(fHalService->get80211Controller())), 32);
+                ITL_DIAG(setProperty("ItlwmCardStreams",
+                            uint32_t(noteCardStreams(fHalService->get80211Controller())), 32));
 #ifdef AIRPORT_WCL
                 awdlManagementInputEnabled = true;
                 bsdInterface->registerService();
@@ -5414,7 +5522,7 @@ IOReturn AirportItlwm::setHardwareAddress(const void *addrP, UInt32 addrBytes)
     errno_t error = ifnet_set_lladdr(bsdInterface->getIfnet(), address, addrBytes);
     if (error)
         return kIOReturnError;
-    bsdInterface->setProperty(kIOMACAddress, const_cast<UInt8 *>(address), addrBytes);
+    ITL_DIAG(bsdInterface->setProperty(kIOMACAddress, const_cast<UInt8 *>(address), addrBytes));
     // WCL replays the current address after every driver-available notification.
     // Keep BSD synchronized, but do not restart firmware for a replay.
     if (update == AirportWCL::MacUpdate::Unchanged)
@@ -5802,7 +5910,7 @@ static void noteUnhandledRequest(IOService *owner, const char *entry, unsigned c
     char snapshot[96];
     snprintf(snapshot, sizeof(snapshot), "%s cmd %u request %u count %d", entry, cmd, request,
              int(n));
-    owner->setProperty("ItlwmUnhandledRequest", snapshot);
+    ITL_DIAG(owner->setProperty("ItlwmUnhandledRequest", snapshot));
 }
 
 SInt32 AirportItlwm::apple80211_ioctl(IO80211SkywalkInterface *interface, unsigned long cmd,
@@ -6061,7 +6169,7 @@ void AirportItlwm::enableAdapterWhenPowered()
     if (pmPolicyMaker && pmPowerState != kPowerStateOn)
     {
         enableAwaitingPowerOn = true;
-        setProperty("ItlwmEnableDeferrals", ++enableDeferrals, 32);
+        ITL_DIAG(setProperty("ItlwmEnableDeferrals", ++enableDeferrals, 32));
         XYLog("%s: power is off, starting Wi-Fi once it's on\n", __FUNCTION__);
         return;
     }

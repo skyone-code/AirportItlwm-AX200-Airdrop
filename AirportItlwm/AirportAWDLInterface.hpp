@@ -9,6 +9,7 @@
 #include <AWDL/AWDLTxPass.hpp>
 #include <AWDL/AWDLPeerCache.hpp>
 #include <IOKit/IOLocks.h>
+#include "AirportItlwmDiag.h"
 
 // The virtual surface is fixed by IO80211AWDLProtocol.  Operations this
 // experimental interface does not implement share one generated shape so the
@@ -40,6 +41,11 @@ public:
     // -awdlpeercache: post chip indications for IO80211's cache requests, then
     // ask IO80211 to cache AWDL data peers. Called from driver timers/work loop.
     void runPeerCache();
+    // Post every queued cache indication now. From inside a cache request (`fromRequest`) it
+    // completes IO80211Peer's cachedInFw latch within the same call IO80211 made, which is what
+    // sendRealTimeUMI checks before it will put an Ensemble UMI on the air (-itlawdlpeercachesync=0
+    // restores the work-loop-only posting). Returns true when anything was posted.
+    bool flushPeerCacheIndications(bool fromRequest);
 
     // All transmit-facing calls below require the shared gate.
     bool serviceTransmit();
@@ -54,6 +60,10 @@ public:
                        uint8_t peer[6], uint64_t nowUS,
                        const uint8_t *execSlots = nullptr);
     void noteUnicastMISent();
+    // Sidecar's peer sends nothing before its group exists, so the receive-side answer never
+    // arrives; once the send window is nearly over this answers with the peer the UMI went to.
+    // The camera path is untouched: its iPhone answers inside the window and this never runs.
+    void maybePostSyntheticUmiAck();
     // -itlawdlafack: a frame just arrived from a peer we sent a unicast MI to, so tell io80211
     // the peer answered it. Broadcom's driver reports that as APPLE80211 message 69 with the
     // peer's MAC and an ack byte; IO80211AWDLPeerManager::processUnicastAfStatus is the only
@@ -468,6 +478,8 @@ private:
     uint8_t umiAckPending[6] = {};
     volatile bool umiAckPendingValid = false;
     unsigned umiAckPosts = 0;
+    // Answers that came from the send-window fallback instead of a frame from the peer.
+    unsigned umiAckSynth = 0;
 
     uint32_t afTxModeValue = 0;
     AWDLRequestedValue<apple80211_ssid_data> requestedSSID;
@@ -507,7 +519,7 @@ private:
     IOReturn storeRequested(AWDLRequestedValue<T> &slot, const T *data,
                             const char *name)
     {
-        IOLog("AirportItlwm: AWDL set %s #%u\n", name, ++awdlSetterCalls);
+        ITL_DIAG(IOLog("AirportItlwm: AWDL set %s #%u\n", name, ++awdlSetterCalls));
         IOLock *gate = configurationLock;
         if (gate == nullptr)
             return kIOReturnNotReady;
@@ -578,6 +590,9 @@ private:
     bool peerCacheAccept = false;
     uint32_t peerCacheAdds = 0, peerCacheDeletes = 0, peerCacheOther = 0,
              peerCacheRefused = 0, peerCacheUpdates = 0;
+    // Indications posted from inside a request vs from the work loop, and how many requests arrived
+    // while the peer was still not answered. Only used to print the cache path in AWDL_PeerCache.
+    uint32_t peerCacheInline = 0, peerCachePass = 0;
     // -awdlpeercache: ask for data peers and answer with chip indications.
     // -awdlnopeercachereq disables only the asking side.
     bool peerCacheAsk = false;
@@ -589,7 +604,7 @@ private:
 
     IOReturn unsupported(const char *operation)
     {
-        IOLog("AirportItlwm: AWDL refused %s #%u\n", operation, ++awdlRefusedCalls);
+        ITL_DIAG(IOLog("AirportItlwm: AWDL refused %s #%u\n", operation, ++awdlRefusedCalls));
         setProperty("AWDLLastUnsupported", operation);
         return kIOReturnUnsupported;
     }

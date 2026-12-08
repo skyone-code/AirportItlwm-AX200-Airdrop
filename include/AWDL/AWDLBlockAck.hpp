@@ -10,7 +10,9 @@
 
 namespace AWDL {
 
-constexpr uint16_t kBaWindowMax = 64;
+// A 64-entry receive reorder buffer caps the phone at 62 frames per A-MPDU (its window minus two in flight).
+// HE allows 256, which the firmware takes as the bound instead.
+constexpr uint16_t kBaWindowMax = 256;
 constexpr size_t kAddbaResponseLength = 33;
 
 struct AddbaRequest {

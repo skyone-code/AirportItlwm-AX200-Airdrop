@@ -7,6 +7,7 @@
 //
 
 #include "AirportItlwm.hpp"
+#include "AirportItlwmDiag.h"
 
 extern "C" void *itlAWDLGetPeerManager(void *)
     __asm__("__ZN23IO80211SkywalkInterface14getPeerManagerEv");
@@ -177,14 +178,14 @@ setAWDL_PEER_TRAFFIC_REGISTRATION(OSObject *object, struct apple80211_awdl_peer_
         void *peerManager = itlAWDLGetPeerManager(fAWDLInterface);
         if (peerManager != nullptr) {
             const uint32_t callerVersion = data->version;
-            setProperty("AWDL_RTGOriginalVersion", callerVersion, 32);
+            ITL_DIAG(setProperty("AWDL_RTGOriginalVersion", callerVersion, 32));
             data->version = 1;
             const int result = itlAWDLSetPeerTrafficRegistration(peerManager, data);
             data->version = callerVersion;
-            setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32);
+            ITL_DIAG(setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32));
             return static_cast<IOReturn>(result);
         }
-        setProperty("AWDL_RTGTrafficManager", "not-published");
+        ITL_DIAG(setProperty("AWDL_RTGTrafficManager", "not-published"));
     }
     return kIOReturnSuccess;
 }
@@ -327,7 +328,7 @@ getCHANNELS_INFO(OSObject *object, struct apple80211_channels_info *data)
     };
     snprintf(last, sizeof(last), "#%u 6=%c 36=%c 44=%c 149=%c", ++queries, state(6), state(36), state(44),
              state(149));
-    setProperty("ItlwmChannelsInfoVirtualLast", last);
+    ITL_DIAG(setProperty("ItlwmChannelsInfoVirtualLast", last));
     // Diagnostic (#22): dump every parallel field this table exports for the infra channel (153) and
     // the AWDL master channel (149), so IO80211's "flags (0x1) not match properties (0x1a)" verdict
     // can be attributed to one specific array instead of guessed. Arrays are indexed by slot, not by
@@ -347,7 +348,7 @@ getCHANNELS_INFO(OSObject *object, struct apple80211_channels_info *data)
                          data->support_40Mhz[i], data->support_80Mhz[i], data->z[i],
                          data->per_chan[i], data->chan_bitmap[i]);
     }
-    setProperty("ItlwmChannelsInfoProbe", probe);
+    ITL_DIAG(setProperty("ItlwmChannelsInfoProbe", probe));
     return kIOReturnSuccess;
 }
 

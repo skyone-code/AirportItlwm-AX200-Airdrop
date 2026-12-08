@@ -323,6 +323,7 @@ class AirportItlwmSkywalkInterface : public IO80211InfraProtocol
     // non-zero answer makes it bail out before this driver is ever called. Logging the
     // slot lets us tell whether the verdict comes from this kext or from IO80211Family's
     // own chip profile.
+#if ITL_DIAG_ENABLED
     void itlProbeGateVtable(const char *where)
     {
         void **vt = *reinterpret_cast<void ***>(this);
@@ -335,6 +336,7 @@ class AirportItlwmSkywalkInterface : public IO80211InfraProtocol
         IOLog("AirportItlwm: gate probe %s\n", line);
         IORegistryEntry::getRegistryRoot()->setProperty("ItlwmGateProbe", line);
     }
+#endif
     // Original upstream behaviour: this card has no same-device-broadcast mode, so the request is
     // refused outright. The temporary "accept + dump payload" experiment is withdrawn; the run
     // captured in /tmp/s4.log never called this hook at all (0 hits), so the SDB field in the

@@ -138,6 +138,7 @@ extern bool featureDefaults();
 #include <AWDL/AWDLSchedRestart.hpp>
 #include <AWDL/AWDLSlotDiag.hpp>
 #include <AWDL/AWDLFrameDump.hpp>
+#include "../../AirportItlwm/AirportItlwmDiag.h"
 #include <AWDL/AWDLBaTxRules.hpp>
 #include <AWDL/AWDLListenerWidth.hpp>
 #include <AWDL/AWDLChainRssi.hpp>
@@ -451,6 +452,42 @@ static void awdlSyncFrameStamp(mbuf_t packet, uint8_t channel);
 // -awdlamsdurxoff turns it off for an A/B comparison.
 static bool awdlAmsduRx = true;
 static uint32_t awdlAmsduRxAsked, awdlAmsduRxNotAsked, awdlAmsduRxAllowed, awdlAmsduRxSubframes;
+// AWDL_AmsduRxTids (iface153, read-only): the same receive count split by TID, because the aggregate
+// numbers cannot tell a missing Block Ack from one torn down, nor which traffic class carries the
+// video. Per TID: data frames with AWDL's BSSID, and how many of those arrived as A-MSDU subframes.
+#if ITL_DIAG_ENABLED
+static uint32_t awdlRxTidFrames[8], awdlRxTidSubframes[8];
+// TID of a data frame: the QoS control field's low nibble, at 24 bytes for three addresses and 30
+// for four. Anything without QoS (management, or a non-QoS data frame) is not counted.
+static int awdlRxTidOf(const struct ieee80211_frame *wh, size_t len)
+{
+    if (!wh || len < sizeof(struct ieee80211_frame))
+        return -1;
+    const uint8_t *frame = reinterpret_cast<const uint8_t *>(wh);
+    if (((frame[0] & IEEE80211_FC0_TYPE_MASK) != IEEE80211_FC0_TYPE_DATA) ||
+        ((frame[0] & IEEE80211_FC0_SUBTYPE_MASK) & IEEE80211_FC0_SUBTYPE_QOS) == 0)
+        return -1;
+    const size_t offset = ((frame[1] & IEEE80211_FC1_DIR_MASK) == IEEE80211_FC1_DIR_DSTODS) ? 30 : 24;
+    if (len < offset + 2)
+        return -1;
+    return frame[offset] & 0x0f;
+}
+// AWDL_RxGap7 (iface153, read-only): when TID 7 (the video class) stops arriving, how long for, and
+// how the receive is distributed inside the last 3.2 s at 100 ms resolution. Packet capture cannot
+// answer this: llw0 hands a batch of frames over at once, so the capture timestamps collapse the
+// air gaps. Counters only, no state change.
+static uint32_t awdlRxGapOver, awdlRxGapMaxMS, awdlRxGapLastChan, awdlRxGapLastSlot, awdlRxGapLastAgoMS;
+static uint64_t awdlRxGapLastUS, awdlRxGapLastIdx, awdlRxGapLastGapUS;
+enum { kAwdlRxGapBuckets = 32, kAwdlRxGapBucketUS = 100000 };
+static uint32_t awdlRxGapFrames[kAwdlRxGapBuckets];
+// The same 100 ms buckets, but for every received MPDU: how many, and the channel index the radio
+// was on. A bucket with no TID 7 data yet with frames and a different channel index says the radio
+// was hearing the infrastructure channel during that gap; a bucket empty on both sides says nothing
+// came in at all. Publishing these beside awdlRxGapFrames is what separates "we were away" from
+// "the peer stopped sending".
+static uint32_t awdlRxGapAny[kAwdlRxGapBuckets];
+static uint8_t awdlRxGapChan[kAwdlRxGapBuckets];
+#endif
 // -awdlamsdutx, experimental (step A2: plumbing, no packing yet): our ADDBA requests offer A-MSDU, the peer's
 // answer bit is kept per slot, the AWDL stations' rate control is configured with the VHT baseline maximum MPDU
 // length (3895) so the firmware can enable A-MSDU per TID, its TLC A-MSDU updates are kept per slot (apart from the
@@ -472,7 +509,7 @@ static uint32_t awdlAmsduTxSent, awdlAmsduTxSubframes, awdlAmsduTxNotReady, awdl
 // The largest A-MSDU 802.11 allows. The firmware turns this TLC field into the per-peer A-MSDU limit it reports
 // back (it said 3500 when we announced the 3895-byte baseline), which is what caps how many subframes we can pack
 // into one MPDU - and the bytes per MPDU is what sets throughput, since one aggregate per completion is all we get.
-static constexpr uint16_t kAwdlAmsduTxMaxMpdu = 11454;
+static constexpr uint16_t kAwdlAmsduTxMaxMpdu = 3895;
 // The last A-MSDU TX command as handed to the hardware (length, offload_assist, TB1 length, payload segments and the
 // first two segment lengths, queue): if the firmware still rejects one, AWDL_AmsduTx shows what it was given.
 static uint32_t awdlAmsduTxLastLen, awdlAmsduTxLastOffload, awdlAmsduTxLastTb1, awdlAmsduTxLastSegs,
@@ -893,7 +930,7 @@ struct CoexU32Property { const char *name; uint64_t value; };
 static void publishCoexU32(IORegistryEntry *root, const CoexU32Property *props, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
-        root->setProperty(props[i].name, props[i].value, 32);
+        ITL_DIAG(root->setProperty(props[i].name, props[i].value, 32));
 }
 
 static void frameDumpPublish()
@@ -904,14 +941,14 @@ static void frameDumpPublish()
     static uint8_t buffer[AWDL::kFrameDumpEntries * (AWDL::kFrameDumpHeader + AWDL::kFrameDumpBytes)];
     size_t length = AWDL::frameDumpSerialize(awdlFrameDumpTxStore, buffer, sizeof(buffer));
     if (length)
-        root->setProperty("AWDL_FrameDumpTx", buffer, unsigned(length));
+        ITL_DIAG(root->setProperty("AWDL_FrameDumpTx", buffer, unsigned(length)));
     length = AWDL::frameDumpSerialize(awdlFrameDumpRxStore, buffer, sizeof(buffer));
     if (length)
-        root->setProperty("AWDL_FrameDumpRx", buffer, unsigned(length));
+        ITL_DIAG(root->setProperty("AWDL_FrameDumpRx", buffer, unsigned(length)));
     char text[128];
     snprintf(text, sizeof(text), "on; built kept %u skipped %u; heard kept %u skipped %u", awdlFrameDumpTxStore.next,
              awdlFrameDumpTxStore.skipped, awdlFrameDumpRxStore.next, awdlFrameDumpRxStore.skipped);
-    root->setProperty("AWDL_FrameDump", text);
+    ITL_DIAG(root->setProperty("AWDL_FrameDump", text));
 }
 static uint32_t awdlCoexDataRxNotCopied;
 struct AwdlRxSecond { uint32_t upS, heard, handed, refused, ok, notOurs, fails; };
@@ -5267,13 +5304,13 @@ uint32_t *channel_profile_v4, int nchan_profile)
     char irc[32];
     snprintf(irc, sizeof(irc), "6=%d 44=%d 149=%d", isset(awdlCoexIrConcurrent, 6) ? 1 : 0,
              isset(awdlCoexIrConcurrent, 44) ? 1 : 0, isset(awdlCoexIrConcurrent, 149) ? 1 : 0);
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_CoexIrConcurrent", irc);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_CoexIrConcurrent", irc));
 
     // What the map actually produced for the channels the AWDL/RTG path cares about.
     char cflg[96];
     snprintf(cflg, sizeof(cflg), "lar=%d 149=%x 153=%x n149=%x n153=%x", data->lar_enabled,
              ic->ic_channels[149].ic_flags, ic->ic_channels[153].ic_flags, nvm149, nvm153);
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_ChanFlags", cflg);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_ChanFlags", cflg));
 }
 
 int ItlIwx::
@@ -7323,6 +7360,7 @@ static void coexistenceBlockAckFail(AWDL::PeerSlot &slot, int gen)
 static uint32_t awdlCoexBaRequests, awdlCoexBaSessions, awdlCoexBaAnswers, awdlCoexBaAnswerErrors,
     awdlCoexBaOtherPeer, awdlCoexBaDelbas, awdlCoexBaStatus, awdlCoexBaFilterChanges;
 static uint16_t awdlCoexBaSequence;
+static uint16_t awdlCoexBaReqWinSeen;   // the window the peer asked for, before our cap
 static AWDL::BaFilterState awdlCoexBaFilter;
 // What the phone's data looks like: retries, and modulation (index = rate_n_flags mod type), 80 MHz count.
 static uint32_t awdlCoexDataRxRetry, awdlCoexRxModulation[8], awdlCoexRxWide80;
@@ -7777,6 +7815,62 @@ static uint32_t awdlCoexGateQueuedPauses;
 // Last data frame from the schedule peer: a peer that sent data in the last 100 ms is awake.
 static uint64_t awdlCoexSchedPeerRxUS;
 constexpr uint64_t kAwdlGateAwWindowUS = 4000, kAwdlGateAwakeUS = 100000;
+#if ITL_DIAG_ENABLED
+// AWDL_RxGap7's accounting: gap since the previous TID 7 frame, and a 100 ms bucket ring for the last
+// 3.2 s. Defined here because it reads the channel and slot state declared above.
+static void awdlRxGapNote7()
+{
+    const uint64_t nowUS = uptimeMicroseconds();
+    if (awdlRxGapLastUS && nowUS > awdlRxGapLastUS) {
+        const uint64_t gapUS = nowUS - awdlRxGapLastUS;
+        if (gapUS > 50000) {
+            ++awdlRxGapOver;
+            if (gapUS / 1000 > awdlRxGapMaxMS)
+                awdlRxGapMaxMS = uint32_t(gapUS / 1000);
+            awdlRxGapLastGapUS = gapUS;
+            awdlRxGapLastChan = awdlCoexChannel;
+            awdlRxGapLastSlot = awdlCoexLastSlot < 0 ? 0xff : uint32_t(awdlCoexLastSlot);
+            awdlRxGapLastAgoMS = awdlCoexSchedPeerRxUS && nowUS > awdlCoexSchedPeerRxUS ?
+                uint32_t((nowUS - awdlCoexSchedPeerRxUS) / 1000) : 0xffff;
+        }
+    }
+    awdlRxGapLastUS = nowUS;
+    const uint64_t idx = nowUS / kAwdlRxGapBucketUS;
+    if (idx != awdlRxGapLastIdx) {
+        const uint64_t step = idx - awdlRxGapLastIdx;
+        if (step >= kAwdlRxGapBuckets)
+            memset(awdlRxGapFrames, 0, sizeof(awdlRxGapFrames));
+        else
+            for (uint64_t k = 1; k <= step; ++k)
+                awdlRxGapFrames[(awdlRxGapLastIdx + k) % kAwdlRxGapBuckets] = 0;
+        awdlRxGapLastIdx = idx;
+    }
+    ++awdlRxGapFrames[idx % kAwdlRxGapBuckets];
+}
+// Every MPDU, same bucket grid: count it and remember the channel index it arrived on.
+static uint64_t awdlRxAnyIdx;
+static void awdlRxAnyNote(uint8_t chanidx)
+{
+    const uint64_t idx = uptimeMicroseconds() / kAwdlRxGapBucketUS;
+    if (idx != awdlRxAnyIdx) {
+        const uint64_t step = idx - awdlRxAnyIdx;
+        if (step >= kAwdlRxGapBuckets) {
+            memset(awdlRxGapAny, 0, sizeof(awdlRxGapAny));
+            memset(awdlRxGapChan, 0xff, sizeof(awdlRxGapChan));
+        } else {
+            for (uint64_t k = 1; k <= step; ++k) {
+                const unsigned b = unsigned((awdlRxAnyIdx + k) % kAwdlRxGapBuckets);
+                awdlRxGapAny[b] = 0;
+                awdlRxGapChan[b] = 0xff;
+            }
+        }
+        awdlRxAnyIdx = idx;
+    }
+    const unsigned b = unsigned(idx % kAwdlRxGapBuckets);
+    ++awdlRxGapAny[b];
+    awdlRxGapChan[b] = chanidx;
+}
+#endif
 // A further slot's schedule is usable: taken under this listener, on our channel.
 static bool peerScheduleCurrent(const AWDL::PeerSlot &p)
 {
@@ -8055,7 +8149,7 @@ static void chainPublish(IORegistryEntry *root)
              w.nB ? w.maxB : 0, w.nB, w.aAhead10, w.bAhead10, w.onlyA, w.onlyB,
              s.frames, s.meanA(), s.nA, s.meanB(), s.nB, s.aAhead10, s.bAhead10,
              awdlMgmtAntIdx == 0 ? 'A' : awdlMgmtAntIdx == 1 ? 'B' : '?', awdlValidTxAnt, awdlMgmtAntToggles);
-    root->setProperty("AWDL_ChainRssi", text);
+    ITL_DIAG(root->setProperty("AWDL_ChainRssi", text));
 }
 
 // -awdlslotdiag: per entry (eN) of the bank, runs that began there (r), planned and session-covered time (p, c, ms),
@@ -8086,6 +8180,10 @@ static void appendFmt(char *buf, size_t cap, size_t &used, const char *fmt, ...)
     used += size_t(r) < rem ? size_t(r) : rem;
 }
 
+#if ITL_DIAG_ENABLED
+// Defined further down, beside the slot state it reads: the phone's announced time split.
+static void awdlPeerSlotPublish();
+#endif
 static void slotDiagPublish()
 {
     IORegistryEntry *root = IORegistryEntry::getRegistryRoot();
@@ -8093,7 +8191,8 @@ static void slotDiagPublish()
         return;
     const AWDL::SlotDiag &d = awdlSlotDiagState;
     for (unsigned b = 0; b < 2; ++b) {
-        char text[2048] = {};
+        static char text[2048];
+        memset(text, 0, sizeof(text));
         uint32_t runs = 0;
         for (unsigned e = 0; e < 16; ++e)
             runs += d.bank[b][e].runs;
@@ -8109,9 +8208,10 @@ static void slotDiagPublish()
                           (unsigned long long)(x.plannedUS / 1000), (unsigned long long)(x.coveredUS / 1000),
                           x.rx[0], x.rxNoSession[0], x.rx[1], x.rxNoSession[1], x.rx[2], x.rxNoSession[2]);
         }
-        root->setProperty(b ? "AWDL_SlotDiagDense" : "AWDL_SlotDiag", text);
+        ITL_DIAG(root->setProperty(b ? "AWDL_SlotDiagDense" : "AWDL_SlotDiag", text));
     }
-    char runsText[1200] = {};
+    static char runsText[1200];
+    memset(runsText, 0, sizeof(runsText));
     size_t used = 0;
     appendFmt(runsText, sizeof(runsText), used, "recorded %u:", d.runsRecorded);
     const uint32_t total = d.ringNext < AWDL::kSlotRunRing ? d.ringNext : AWDL::kSlotRunRing;
@@ -8127,7 +8227,7 @@ static void slotDiagPublish()
                       (r.flags & AWDL::kSlotFlagStationStart) ? 'S' : '-',
                       (r.flags & AWDL::kSlotFlagStationEnd) ? 'S' : '-');
     }
-    root->setProperty("AWDL_SlotRuns", runsText);
+    ITL_DIAG(root->setProperty("AWDL_SlotRuns", runsText));
     // Receive filter and stations: unicast to us heard with promiscuous receive live / off, the state now, and the
     // last 16 changes (uptime ms, kind, slot): P/p promiscuous on/off, S/s station added/removed, X removed because
     // the peer went unheard, I removed for idleness.
@@ -8142,7 +8242,7 @@ static void slotDiagPublish()
         const AWDL::SlotEvent &e = d.events[(d.eventNext - evShow + k) % AWDL::kSlotEventRing];
         appendFmt(state, sizeof(state), used, " %u %c%u;", e.ms, e.kind, e.arg);
     }
-    root->setProperty("AWDL_SlotState", state);
+    ITL_DIAG(root->setProperty("AWDL_SlotState", state));
 }
 
 // MGMT queue fallback telemetry: first count is how many times the requested queue was
@@ -8160,7 +8260,7 @@ static void coexistencePublish()
     {"ItlwmMgmtQidFallbackFails", mgmtQidFallbackFails}
     };
     publishCoexU32(root, props1, nitems(props1));
-    root->setProperty("AWDL_CoexAdded", awdlCoexAdded);
+    ITL_DIAG(root->setProperty("AWDL_CoexAdded", awdlCoexAdded));
     {   // receive Block Ack sessions across the station and the AWDL peers (one firmware pool), and A-MSDU
         unsigned awdlRx = 0, awdlPeersWithRx = 0;
         for (unsigned i = 0; i < awdlPeerSlotsUsable; ++i) {
@@ -8172,12 +8272,87 @@ static void coexistencePublish()
         snprintf(ba, sizeof(ba), "station %u (its limit %u), awdl %u on %u peers, total %u; awdl declined for no room %u",
                  itlStationRxBa, unsigned(IWX_MAX_RX_BA_SESSIONS), awdlRx, awdlPeersWithRx, itlStationRxBa + awdlRx,
                  awdlCoexBaRxDeclined);
-        root->setProperty("ITLRxBaSessions", ba);
+        ITL_DIAG(root->setProperty("ITLRxBaSessions", ba));
         char am[160];
         snprintf(am, sizeof(am), "%s; requests asked %u, not asked %u; allowed %u; awdl subframes received %u",
                  awdlAmsduRx ? "on" : "off", awdlAmsduRxAsked, awdlAmsduRxNotAsked, awdlAmsduRxAllowed,
                  awdlAmsduRxSubframes);
-        root->setProperty("AWDL_AmsduRx", am);
+        ITL_DIAG(root->setProperty("AWDL_AmsduRx", am));
+#if ITL_DIAG_ENABLED
+        {
+            char tids[224];
+            size_t used = 0;
+            for (unsigned tid = 0; tid < 8; ++tid) {
+                if (sizeof(tids) - used < 24)
+                    break;
+                const int written = snprintf(tids + used, sizeof(tids) - used, "%stid%u %u/%u",
+                                             tid ? "; " : "", tid, awdlRxTidFrames[tid],
+                                             awdlRxTidSubframes[tid]);
+                if (written <= 0 || size_t(written) >= sizeof(tids) - used)
+                    break;
+                used += size_t(written);
+            }
+            if (used == 0)
+                tids[used++] = 0;
+            ITL_DIAG(root->setProperty("AWDL_AmsduRxTids", tids));
+        }
+        {
+            char gap[512];
+            size_t used = 0;
+            const uint64_t last = awdlRxGapLastIdx;
+            used += size_t(snprintf(gap + used, sizeof(gap) - used,
+                                    "over50ms %u; max %ums; last %ums chan %u slot %u peerAgo %ums; 100ms <%llu",
+                                    awdlRxGapOver, awdlRxGapMaxMS, uint32_t(awdlRxGapLastGapUS / 1000),
+                                    awdlRxGapLastChan, awdlRxGapLastSlot, awdlRxGapLastAgoMS,
+                                    (unsigned long long)last));
+            for (unsigned i = 1; i <= kAwdlRxGapBuckets && used < sizeof(gap); ++i) {
+                const unsigned b = unsigned((last + i) % kAwdlRxGapBuckets);
+                const int written = snprintf(gap + used, sizeof(gap) - used, " %u", awdlRxGapFrames[b]);
+                if (written <= 0 || size_t(written) >= sizeof(gap) - used)
+                    break;
+                used += size_t(written);
+            }
+            ITL_DIAG(root->setProperty("AWDL_RxGap7", gap));
+        }
+        {
+            char sched[512];
+            size_t used = size_t(snprintf(sched, sizeof(sched), "100ms <-"));
+            const uint64_t last = awdlRxGapLastIdx;
+            for (unsigned i = 1; i <= kAwdlRxGapBuckets && used < sizeof(sched); ++i) {
+                const unsigned b = unsigned((last + i) % kAwdlRxGapBuckets);
+                const int written = snprintf(sched + used, sizeof(sched) - used, " %u/%s",
+                                             awdlRxGapAny[b],
+                                             awdlRxGapChan[b] == 0xff ? "-" :
+                                             awdlRxGapChan[b] == awdlCoexChannel ? "A" : "i");
+                if (written <= 0 || size_t(written) >= sizeof(sched) - used)
+                    break;
+                used += size_t(written);
+            }
+            ITL_DIAG(root->setProperty("AWDL_RxGap7Sched", sched));
+        }
+        awdlPeerSlotPublish();
+        {   // Which TLVs the phone actually puts in its action frames, and whether we hear it at all:
+            // the slot table (type 18) is the whole input of peerSlotsFromAction, so its absence or a
+            // short body is the difference between "peer planned nothing" and "we never parsed it".
+            static char tlvs[900];
+            size_t used = size_t(snprintf(tlvs, sizeof(tlvs), "heard %s age %ums;",
+                                          awdlPeerEverHeard ? "yes" : "no",
+                                          awdlPeerLastHeardUS ? unsigned((uptimeMicroseconds() - awdlPeerLastHeardUS) / 1000) : 0U));
+            unsigned shownTypes = 0;
+            for (unsigned t = 0; t < 256 && used < sizeof(tlvs); ++t) {
+                if (!awdlPeerTLVs[t])
+                    continue;
+                const int w = snprintf(tlvs + used, sizeof(tlvs) - used, " t%u:%u", t, awdlPeerTLVs[t]);
+                if (w <= 0 || size_t(w) >= sizeof(tlvs) - used)
+                    break;
+                used += size_t(w);
+                ++shownTypes;
+            }
+            if (!shownTypes && used < sizeof(tlvs) - 12)
+                snprintf(tlvs + used, sizeof(tlvs) - used, " no tlvs");
+            ITL_DIAG(root->setProperty("AWDL_PeerTLVs", tlvs));
+        }
+#endif
         if (awdlAmsduTx) {
             char tx[768] = {};
             size_t n = 0;
@@ -8197,7 +8372,7 @@ static void coexistencePublish()
                               p.txAmsduAgreed ? "agreed" : "no", p.amsduTlc.known ? "yes" : "none",
                               p.amsduTlc.size, p.amsduTlc.tids);
             }
-            root->setProperty("AWDL_AmsduTx", tx);
+            ITL_DIAG(root->setProperty("AWDL_AmsduTx", tx));
         }
     }
     if (awdlAirtime) {   // where slot 0's send time went, in ms and per mille of the sampled time
@@ -8219,23 +8394,23 @@ static void coexistencePublish()
         }
         appendFmt(at, sizeof(at), u, "; skipped outside the gate %u; slot %u", awdlAirtimeOutOfGate,
                       unsigned(awdlAirtimeSlot));
-        root->setProperty("AWDL_Airtime", at);
+        ITL_DIAG(root->setProperty("AWDL_Airtime", at));
     }
-    root->setProperty("AWDL_CoexSameChannelProbeEnabled", awdlCoexSameChannelProbe.enabled);
-    root->setProperty("AWDL_CoexSameChannelProbeLive", awdlCoexSameChannelProbe.applied);
-    root->setProperty("AWDL_CoexSameChannelRxEnabled", !awdlCoexSameChannelRxOff);
-    root->setProperty("AWDL_CoexSameChannelRxLive",
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelProbeEnabled", awdlCoexSameChannelProbe.enabled));
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelProbeLive", awdlCoexSameChannelProbe.applied));
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelRxEnabled", !awdlCoexSameChannelRxOff));
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelRxLive",
                       !awdlCoexSameChannelRxOff &&
-                      awdlCoexSameChannelRxUntilUS > uptimeMicroseconds());
-    root->setProperty("AWDL_CoexSameChannelRxOpens", awdlCoexSameChannelRxOpens, 32);
+                      awdlCoexSameChannelRxUntilUS > uptimeMicroseconds()));
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelRxOpens", awdlCoexSameChannelRxOpens, 32));
     const CoexU32Property props2[] = {
     {"AWDL_CoexSameChannelProbeOpens", awdlCoexSameChannelProbe.opens},
     {"AWDL_CoexSameChannelProbeCloses", awdlCoexSameChannelProbe.closes},
     {"AWDL_CoexSameChannelProbeRestoreFailures", awdlCoexSameChannelProbe.restoreFailures}
     };
     publishCoexU32(root, props2, nitems(props2));
-    root->setProperty("AWDL_CoexSameChannelProbeLastUS", awdlCoexSameChannelProbe.lastUS, 64);
-    root->setProperty("AWDL_CoexSameChannelProbeMaxUS", awdlCoexSameChannelProbe.maxUS, 64);
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelProbeLastUS", awdlCoexSameChannelProbe.lastUS, 64));
+    ITL_DIAG(root->setProperty("AWDL_CoexSameChannelProbeMaxUS", awdlCoexSameChannelProbe.maxUS, 64));
 
     const CoexU32Property props3[] = {
     {"AWDL_CoexAdds", awdlCoexAdds},
@@ -8249,10 +8424,10 @@ static void coexistencePublish()
     {"AWDL_CoexIrConcurrentUsed", awdlCoexIrConcurrentUsed}
     };
     publishCoexU32(root, props3, nitems(props3));
-    root->setProperty("AWDL_CoexBaSharedOff", awdlCoexNoSharedBa);
-    root->setProperty("AWDL_CoexBaPeerWidth", awdlPeer.width, 32);
+    ITL_DIAG(root->setProperty("AWDL_CoexBaSharedOff", awdlCoexNoSharedBa));
+    ITL_DIAG(root->setProperty("AWDL_CoexBaPeerWidth", awdlPeer.width, 32));
     if (auto *seq = OSData::withBytes(awdlCoexPeerSeq, sizeof(awdlCoexPeerSeq))) {
-        root->setProperty("AWDL_CoexPeerSequence", seq);
+        ITL_DIAG(root->setProperty("AWDL_CoexPeerSequence", seq));
         seq->release();
     }
     const CoexU32Property props4[] = {
@@ -8274,20 +8449,20 @@ static void coexistencePublish()
         {"AWDL_CoexQueueResult", awdlCoexQueueResult}
         };
         publishCoexU32(root, props5, nitems(props5));
-        root->setProperty("AWDL_CoexQueueClash", awdlCoexQueueClash);
+        ITL_DIAG(root->setProperty("AWDL_CoexQueueClash", awdlCoexQueueClash));
         const CoexU32Property props6[] = {
         {"AWDL_CoexQueueFwqid", awdlCoexQueueFwqid},
         {"AWDL_CoexTidQidsCleared", awdlCoexTidQidsCleared}
         };
         publishCoexU32(root, props6, nitems(props6));
-        root->setProperty("AWDL_CoexQueueStage", awdlCoexQueueStage);
+        ITL_DIAG(root->setProperty("AWDL_CoexQueueStage", awdlCoexQueueStage));
         const CoexU32Property props7[] = {
         {"AWDL_CoexQueueAssigned", uint32_t(awdlCoexQueueAssigned)},
         {"AWDL_CoexQueueWritePointer", awdlCoexQueueWritePointer},
         {"AWDL_CoexSetupAttempts", awdlCoexSetupAttempts}
         };
         publishCoexU32(root, props7, nitems(props7));
-        root->setProperty("AWDL_CoexTxHalted", awdlCoexTxHalted);
+        ITL_DIAG(root->setProperty("AWDL_CoexTxHalted", awdlCoexTxHalted));
         const CoexU32Property props8[] = {
         {"AWDL_CoexSetupAborts", awdlCoexSetupAborts},
         {"AWDL_CoexBadCompletions", awdlCoexBadCompletions},
@@ -8297,7 +8472,7 @@ static void coexistencePublish()
         };
         publishCoexU32(root, props8, nitems(props8));
         if (awdlCoexFaultSnapshot[0])
-            root->setProperty("AWDL_CoexFault", awdlCoexFaultSnapshot);
+            ITL_DIAG(root->setProperty("AWDL_CoexFault", awdlCoexFaultSnapshot));
         const CoexU32Property props9[] = {
         {"AWDL_CoexOrphanQueue", uint32_t(awdlCoexOrphanQueue)},
         {"AWDL_CoexTxBuilt", awdlCoexTxBuilt},
@@ -8308,7 +8483,7 @@ static void coexistencePublish()
         };
         publishCoexU32(root, props9, nitems(props9));
         if (awdlCoexRefusalSnapshot[0])
-            root->setProperty("AWDL_CoexLastRefusal", awdlCoexRefusalSnapshot);
+            ITL_DIAG(root->setProperty("AWDL_CoexLastRefusal", awdlCoexRefusalSnapshot));
         const CoexU32Property props10[] = {
         {"AWDL_CoexActionOnChannel", awdlCoexActionOnChannel},
         {"AWDL_CoexActionOffChannel", awdlCoexActionOffChannel},
@@ -8323,7 +8498,7 @@ static void coexistencePublish()
         {"AWDL_CoexAddrFailures", awdlCoexAddrFailures}
         };
         publishCoexU32(root, props10, nitems(props10));
-        root->setProperty("AWDL_CoexAddrApplied", awdlCoexAddrApplied);
+        ITL_DIAG(root->setProperty("AWDL_CoexAddrApplied", awdlCoexAddrApplied));
         const CoexU32Property props11[] = {
         {"AWDL_CoexLateCompletions", awdlCoexLateCompletions},
         {"AWDL_CoexTeardownErrors", awdlCoexTeardownErrors}
@@ -8342,7 +8517,7 @@ static void coexistencePublish()
             };
             publishCoexU32(root, props12, nitems(props12));
             if (auto *mods = OSData::withBytes(awdlCoexRxModulation, sizeof(awdlCoexRxModulation))) {
-                root->setProperty("AWDL_CoexRxModulation", mods);
+                ITL_DIAG(root->setProperty("AWDL_CoexRxModulation", mods));
                 mods->release();
             }
             const CoexU32Property props13[] = {
@@ -8355,11 +8530,11 @@ static void coexistencePublish()
             {"AWDL_CoexBaStatus", awdlCoexBaStatus}
             };
             publishCoexU32(root, props13, nitems(props13));
-            root->setProperty("AWDL_CoexBaPeerAdded", awdlPeer.added);
-            root->setProperty("AWDL_CoexBaFilterOff", awdlCoexBaFilterOff);
-            root->setProperty("AWDL_CoexBaFilterChanges", awdlCoexBaFilterChanges, 32);
-            root->setProperty("AWDL_CoexBaBroken", awdlCoexBaFailedGen >= 0 && awdlCoexBaFailedGen == awdlCoexGeneration);
-            root->setProperty("AWDL_CoexPeerHandoffEnabled", peerHandoffEnabled());
+            ITL_DIAG(root->setProperty("AWDL_CoexBaPeerAdded", awdlPeer.added));
+            ITL_DIAG(root->setProperty("AWDL_CoexBaFilterOff", awdlCoexBaFilterOff));
+            ITL_DIAG(root->setProperty("AWDL_CoexBaFilterChanges", awdlCoexBaFilterChanges, 32));
+            ITL_DIAG(root->setProperty("AWDL_CoexBaBroken", awdlCoexBaFailedGen >= 0 && awdlCoexBaFailedGen == awdlCoexGeneration));
+            ITL_DIAG(root->setProperty("AWDL_CoexPeerHandoffEnabled", peerHandoffEnabled()));
             if (awdlCoexMultiPeer) {
                 // Each slot's state, no addresses: station, added, receive TIDs (hex), send state (o off, a asking,
                 // e enabling, A agreed, f failed), frames held, seconds since data. Then the send counters.
@@ -8386,7 +8561,7 @@ static void coexistencePublish()
                                   ps.added && ps.lastUS && nowUS >= ps.lastUS ?
                                   (unsigned long long)((nowUS - ps.lastUS) / 1000000ULL) : 0ULL);
                 }
-                root->setProperty("AWDL_CoexPeers", t);
+                ITL_DIAG(root->setProperty("AWDL_CoexPeers", t));
                 // Per added slot: bulk frames each way, the channel and width the peer's last bulk frame came in
                 // on, and the width its station was added with; the Wi-Fi network's channel and width first.
                 // airdrop_measure.sh compares two readings to find the slot a transfer used.
@@ -8403,11 +8578,11 @@ static void coexistencePublish()
                                       i, ps.diagTxBulk, ps.diagRxBulk, unsigned(ps.diagRxChannel),
                                       unsigned(ps.diagRxWidth), ps.width);
                 }
-                root->setProperty("AWDL_PeerTraffic", tr);
+                ITL_DIAG(root->setProperty("AWDL_PeerTraffic", tr));
             }
             if (awdlCoexStationTestResult[0])
-                root->setProperty("AWDL_StationTest", awdlCoexStationTestResult);
-            root->setProperty("AWDL_CoexPeerHandoffPending", awdlCoexPeerHandoff.valid);
+                ITL_DIAG(root->setProperty("AWDL_StationTest", awdlCoexStationTestResult));
+            ITL_DIAG(root->setProperty("AWDL_CoexPeerHandoffPending", awdlCoexPeerHandoff.valid));
             const CoexU32Property props14[] = {
             {"AWDL_CoexPeerHandoffRetired", awdlCoexPeerHandoffRetired},
             {"AWDL_CoexPeerHandoffErrors", awdlCoexPeerHandoffErrors},
@@ -8422,9 +8597,9 @@ static void coexistencePublish()
             {
                 // The number alone was misread in a report (1 is still asking, not agreed).
                 static const char *const kBaTxStateNames[] = {"off", "asking", "agreed", "failed", "enabling"};
-                root->setProperty("AWDL_CoexBaTxStateName",
+                ITL_DIAG(root->setProperty("AWDL_CoexBaTxStateName",
                                   awdlPeer.txState >= 0 && awdlPeer.txState < int(nitems(kBaTxStateNames))
-                                      ? kBaTxStateNames[awdlPeer.txState] : "unknown");
+                                      ? kBaTxStateNames[awdlPeer.txState] : "unknown"));
             }
             const CoexU32Property props15[] = {
             {"AWDL_CoexBaTxQueueResult", awdlCoexBaTxQueueResult},
@@ -8434,20 +8609,20 @@ static void coexistencePublish()
             {
                 char probes[64];
                 snprintf(probes, sizeof(probes), "slot 0 %u, further slots %u", awdlCoexBaProbes, awdlPeerBaProbes);
-                root->setProperty("AWDL_CoexBaProbes", probes);
+                ITL_DIAG(root->setProperty("AWDL_CoexBaProbes", probes));
                 // The further slots' asking, by the same rules as slot 0's AWDL_CoexBaTx* keys.
                 char asks[128];
                 snprintf(asks, sizeof(asks), "asks sent %u, skipped away %u, rounds %u, idle holds %u",
                          awdlPeerBaAsksSent, awdlPeerBaAsksSkippedAway, awdlPeerBaAskRounds, awdlPeerBaIdleHolds);
-                root->setProperty("AWDL_PeerBaAsks", asks);
+                ITL_DIAG(root->setProperty("AWDL_PeerBaAsks", asks));
                 char sending[160];
                 snprintf(sending, sizeof(sending),
                          "sent air %u, acked %u; refill kicks %u, frames %u; parked while hold full %u",
                          awdlPeerBaTxSentAir, awdlPeerBaTxAcked, awdlPeerBaRefillKicks, awdlPeerBaRefillFrames,
                          awdlPeerTxParkedFull);
-                root->setProperty("AWDL_PeerBaTx", sending);
+                ITL_DIAG(root->setProperty("AWDL_PeerBaTx", sending));
                 if (awdlSimSlotSkip)   // test only: say so wherever these keys are read
-                    root->setProperty("AWDL_SimSlotSkip", firstPeerSlot(), 32);
+                    ITL_DIAG(root->setProperty("AWDL_SimSlotSkip", firstPeerSlot(), 32));
             }
             const CoexU32Property props16[] = {
             {"AWDL_CoexBaTxAsks", awdlCoexBaTxAsks},
@@ -8456,7 +8631,7 @@ static void coexistencePublish()
             {"AWDL_CoexBaAsksSkippedAway", awdlCoexBaAsksSkippedAway}
             };
             publishCoexU32(root, props16, nitems(props16));
-            root->setProperty("AWDL_CoexBaPeerAccepted", awdlPeer.accepted);
+            ITL_DIAG(root->setProperty("AWDL_CoexBaPeerAccepted", awdlPeer.accepted));
             const CoexU32Property props17[] = {
             {"AWDL_CoexBaTxAskRounds", awdlCoexBaTxAskRounds},
             {"AWDL_CoexBaTxIdleHolds", awdlCoexBaTxIdleHolds},
@@ -8470,10 +8645,10 @@ static void coexistencePublish()
             {"AWDL_CoexBaTxAcked", awdlCoexBaTxAcked}
             };
             publishCoexU32(root, props17, nitems(props17));
-            root->setProperty("AWDL_CoexBaTxBulk", awdlPeer.txBulk.bulk);
-            root->setProperty("AWDL_CoexAdvertise80Frames", awdlCoexAdvertise80Frames, 32);
+            ITL_DIAG(root->setProperty("AWDL_CoexBaTxBulk", awdlPeer.txBulk.bulk));
+            ITL_DIAG(root->setProperty("AWDL_CoexAdvertise80Frames", awdlCoexAdvertise80Frames, 32));
             if (auto *seen = OSData::withBytes(awdlCoexBaActionSeen, sizeof(awdlCoexBaActionSeen))) {
-                root->setProperty("AWDL_CoexBaActionSeen", seen);
+                ITL_DIAG(root->setProperty("AWDL_CoexBaActionSeen", seen));
                 seen->release();
             }
             const CoexU32Property props18[] = {
@@ -8484,9 +8659,9 @@ static void coexistencePublish()
             {"AWDL_CoexWedgedRebuilds", awdlCoexWedgedRebuilds}
             };
             publishCoexU32(root, props18, nitems(props18));
-            root->setProperty("AWDL_CoexBaTxEnabled", awdlCoexBaTxEnabled);
-            root->setProperty("AWDL_CoexPeerPauseEnabled", awdlCoexBaPeerPauseEnabled);
-            root->setProperty("AWDL_CoexPeerPaused", awdlPeer.pause.paused);
+            ITL_DIAG(root->setProperty("AWDL_CoexBaTxEnabled", awdlCoexBaTxEnabled));
+            ITL_DIAG(root->setProperty("AWDL_CoexPeerPauseEnabled", awdlCoexBaPeerPauseEnabled));
+            ITL_DIAG(root->setProperty("AWDL_CoexPeerPaused", awdlPeer.pause.paused));
             const CoexU32Property props19[] = {
             {"AWDL_CoexPeerPauses", awdlPeer.pause.pauses},
             {"AWDL_CoexPeerForcedResumes", awdlPeer.pause.forcedResumes},
@@ -8502,7 +8677,7 @@ static void coexistencePublish()
             {"AWDL_CoexBaTxPausedFullDeferrals", awdlCoexBaTxPausedFullDeferrals}
             };
             publishCoexU32(root, props19, nitems(props19));
-            root->setProperty("AWDL_CoexBaRefillEnabled", awdlCoexBaRefillEnabled);
+            ITL_DIAG(root->setProperty("AWDL_CoexBaRefillEnabled", awdlCoexBaRefillEnabled));
             const CoexU32Property props20[] = {
             {"AWDL_CoexBaRefillKicks", awdlCoexBaRefillKicks},
             {"AWDL_CoexBaEmptyWithReady", awdlCoexBaEmptyWithReady},
@@ -8510,9 +8685,9 @@ static void coexistencePublish()
             {"AWDL_CoexBaRefillStillEmptyReady", awdlCoexBaRefillStillEmptyReady}
             };
             publishCoexU32(root, props20, nitems(props20));
-            root->setProperty("AWDL_CoexBaFilterHysteresis", awdlCoexBaFilterHysteresis);
-            root->setProperty("AWDL_CoexAwHold", awdlCoexAwHold);
-            root->setProperty("AWDL_CoexOrder", awdlCoexOrder);
+            ITL_DIAG(root->setProperty("AWDL_CoexBaFilterHysteresis", awdlCoexBaFilterHysteresis));
+            ITL_DIAG(root->setProperty("AWDL_CoexAwHold", awdlCoexAwHold));
+            ITL_DIAG(root->setProperty("AWDL_CoexOrder", awdlCoexOrder));
             const CoexU32Property props21[] = {
             {"AWDL_CoexOrderHeld", awdlCoexOrderHeld},
             {"AWDL_CoexOrderViaAgg", awdlCoexOrderViaAgg},
@@ -8523,7 +8698,7 @@ static void coexistencePublish()
             {"AWDL_CoexBaTxRespLastFailStatus", awdlCoexBaTxRespLastFailStatus}
             };
             publishCoexU32(root, props21, nitems(props21));
-            root->setProperty("AWDL_CoexAwSyncAssume", awdlCoexAwSyncAssume);
+            ITL_DIAG(root->setProperty("AWDL_CoexAwSyncAssume", awdlCoexAwSyncAssume));
             const CoexU32Property props22[] = {
             {"AWDL_CoexBaEarlyAggFrames", awdlCoexBaEarlyAggFrames},
             {"AWDL_CoexPauseResumeFailures", awdlCoexPauseResumeFailures},
@@ -8553,8 +8728,8 @@ static void coexistencePublish()
                 dump(text, sizeof(text), total > 128 ? total - 128 : 0, total, awdlCoexBaEvents,
                      nitems(awdlCoexBaEvents));
                 dump(first, sizeof(first), 0, total < 64 ? total : 64, awdlCoexBaEventsFirst, 64);
-                root->setProperty("AWDL_CoexBaEvents", text);
-                root->setProperty("AWDL_CoexBaEventsFirst", first);
+                ITL_DIAG(root->setProperty("AWDL_CoexBaEvents", text));
+                ITL_DIAG(root->setProperty("AWDL_CoexBaEventsFirst", first));
                 const CoexU32Property props23[] = {
                 {"AWDL_CoexBaEventFormat", 154},
                 {"AWDL_CoexDelbaForced", awdlCoexDelbaForced},
@@ -8575,7 +8750,7 @@ static void coexistencePublish()
                 };
                 publishCoexU32(root, props23, nitems(props23));
             }
-            root->setProperty("AWDL_CoexLowLatency", awdlCoexLowLatency);
+            ITL_DIAG(root->setProperty("AWDL_CoexLowLatency", awdlCoexLowLatency));
             const CoexU32Property props24[] = {
             {"AWDL_CoexLowLatencyResult", awdlCoexLowLatencyResult},
             {"AWDL_CoexHolds", awdlCoexHolds},
@@ -8583,7 +8758,7 @@ static void coexistencePublish()
             {"AWDL_CoexHoldForced", awdlCoexHoldForced}
             };
             publishCoexU32(root, props24, nitems(props24));
-            root->setProperty("AWDL_CoexGate", awdlCoexGate);
+            ITL_DIAG(root->setProperty("AWDL_CoexGate", awdlCoexGate));
             const CoexU32Property props25[] = {
             {"AWDL_CoexGateHolds", awdlCoexGateHolds},
             {"AWDL_CoexGateAwayTicks", awdlCoexGateAwayTicks},
@@ -8592,9 +8767,9 @@ static void coexistencePublish()
             {"AWDL_CoexGateQueuedPauses", awdlCoexGateQueuedPauses}
             };
             publishCoexU32(root, props25, nitems(props25));
-            root->setProperty("AWDL_CoexAssumeZero", awdlCoexAssumeZero);
-            root->setProperty("AWDL_CoexScheduleKnown", coexistenceScheduleCurrent() && awdlCoexPeerSchedule.known() &&
-                              awdlCoexPeerSchedule.fresh(uptimeMicroseconds()));
+            ITL_DIAG(root->setProperty("AWDL_CoexAssumeZero", awdlCoexAssumeZero));
+            ITL_DIAG(root->setProperty("AWDL_CoexScheduleKnown", coexistenceScheduleCurrent() && awdlCoexPeerSchedule.known() &&
+                              awdlCoexPeerSchedule.fresh(uptimeMicroseconds())));
             const CoexU32Property props26[] = {
             {"AWDL_CoexScheduleRefutations", awdlCoexPeerSchedule.refutations},
             {"AWDL_CoexPeerPresentEntries", awdlCoexPeerSchedule.presentEntries()},
@@ -8604,7 +8779,7 @@ static void coexistencePublish()
             if (awdlCoexBaTraceEnabled && awdlCoexBaTrace.count != awdlCoexBaTracePublished &&
                 (awdlCoexBaTrace.full() || awdlCoexBaTrace.count >= awdlCoexBaTracePublished + 256)) {
                 if (auto *trace = OSData::withBytes(&awdlCoexBaTrace, sizeof(awdlCoexBaTrace))) {
-                    root->setProperty("AWDL_BaTrace", trace);
+                    ITL_DIAG(root->setProperty("AWDL_BaTrace", trace));
                     awdlCoexBaTracePublished = awdlCoexBaTrace.count;
                     trace->release();
                 }
@@ -8641,14 +8816,17 @@ static void coexistencePublish()
                     used += size_t(n);
                 }
                 if (OSString *s = OSString::withCString(rates)) {
-                    root->setProperty("AWDL_BaSlotRates", s);
+                    ITL_DIAG(root->setProperty("AWDL_BaSlotRates", s));
                     s->release();
                 }
             }
-            root->setProperty("AWDL_CoexScheduleCalibrated", awdlCoexScheduleCalibrated);
+            ITL_DIAG(root->setProperty("AWDL_CoexScheduleCalibrated", awdlCoexScheduleCalibrated));
             const CoexU32Property props28[] = {
             {"AWDL_CoexPeerSequenceRejected", awdlCoexPeerSequenceRejected},
             {"AWDL_CoexPeerSequenceChanges", awdlCoexPeerSchedule.sequenceChanges},
+            {"AWDL_CoexPeerCalibrations", awdlCoexPeerSchedule.calibrations},
+            {"AWDL_CoexPeerBinFrames", awdlCoexPeerSchedule.binFrames},
+            {"AWDL_CoexPeerOffset", awdlCoexPeerSchedule.entryOffset()},
             {"AWDL_CoexPeerDecalibrations", awdlCoexPeerSchedule.decalibrations},
             {"AWDL_CoexSvcMergedFrames", awdlServiceMergedFrames},
             {"AWDL_CoexSvcMergedRecords", awdlServiceMergedRecords},
@@ -8657,7 +8835,7 @@ static void coexistencePublish()
             };
             publishCoexU32(root, props28, nitems(props28));
             if (auto *reasons = OSData::withBytes(awdlCoexRejectReasons, sizeof(awdlCoexRejectReasons))) {
-                root->setProperty("AWDL_CoexRejectReasons", reasons);
+                ITL_DIAG(root->setProperty("AWDL_CoexRejectReasons", reasons));
                 reasons->release();
             }
             const CoexU32Property props29[] = {
@@ -8674,19 +8852,19 @@ static void coexistencePublish()
                          "held now %u", !awdlMcastAw ? "off" : awdlMcastRepeat ? "on, repeat" : "on", awdlMcastInAw,
                          awdlMcastLate, awdlMcastUntimed, awdlMcastRepeats, awdlMcastHoldFull, awdlMcastAsBefore,
                          awdlMcastHeld);
-                root->setProperty("AWDL_McastAw", mc);
+                ITL_DIAG(root->setProperty("AWDL_McastAw", mc));
             }
-            root->setProperty("AWDL_CoexGroupFailed", awdlCoexGroupFailed, 32);
-            root->setProperty("AWDL_CoexPromiscLive", awdlCoexPromiscLive);
+            ITL_DIAG(root->setProperty("AWDL_CoexGroupFailed", awdlCoexGroupFailed, 32));
+            ITL_DIAG(root->setProperty("AWDL_CoexPromiscLive", awdlCoexPromiscLive));
             const CoexU32Property props30[] = {
             {"AWDL_CoexPromiscDropped", awdlCoexPromiscDropped},
             {"AWDL_ScanFramesPassed", awdlScanFramesPassed}
             };
             publishCoexU32(root, props30, nitems(props30));
-            root->setProperty("AWDL_CoexPromiscUncertain", awdlCoexPromiscUncertain);
-            root->setProperty("AWDL_CoexPromiscAmbiguous", awdlCoexPromiscAmbiguous, 32);
+            ITL_DIAG(root->setProperty("AWDL_CoexPromiscUncertain", awdlCoexPromiscUncertain));
+            ITL_DIAG(root->setProperty("AWDL_CoexPromiscAmbiguous", awdlCoexPromiscAmbiguous, 32));
             if (auto *masks = OSData::withBytes(awdlCoexMacMaskSeen, sizeof(awdlCoexMacMaskSeen))) {
-                root->setProperty("AWDL_CoexMacMaskSeen", masks);
+                ITL_DIAG(root->setProperty("AWDL_CoexMacMaskSeen", masks));
                 masks->release();
             }
             const CoexU32Property props31[] = {
@@ -8698,7 +8876,7 @@ static void coexistencePublish()
             };
             publishCoexU32(root, props31, nitems(props31));
         }
-        root->setProperty("AWDL_CoexBroken", awdlCoexBrokenGeneration >= 0 && awdlCoexBrokenGeneration == awdlCoexGeneration);
+        ITL_DIAG(root->setProperty("AWDL_CoexBroken", awdlCoexBrokenGeneration >= 0 && awdlCoexBrokenGeneration == awdlCoexGeneration));
     }
     if (awdlCoexRx) {
         const CoexU32Property props32[] = {
@@ -8706,7 +8884,7 @@ static void coexistencePublish()
         {"AWDL_CoexZeroPadTrimmed", awdlCoexZeroPadTrimmed}
         };
         publishCoexU32(root, props32, nitems(props32));
-        root->setProperty("AWDL_CoexMultiState", awdlCoexMultiState);
+        ITL_DIAG(root->setProperty("AWDL_CoexMultiState", awdlCoexMultiState));
         // Idle-listener heartbeat and scan-discipline counters. These describe why the
         // listener was or was not started while the station had no association.
         const CoexU32Property props33[] = {
@@ -8772,9 +8950,9 @@ static void coexistencePublish()
                      unsigned(n.blockUsable), n.vht80 ? "yes" : "no", n.failed80 ? "yes" : "no", n.wait,
                      (unsigned long long)(n.waitSinceUS && nowUS > n.waitSinceUS ? (nowUS - n.waitSinceUS) / 1000 : 0),
                      awdlCoexWidenings, (unsigned long long)(awdlCoexLastWidenUS / 1000));
-            root->setProperty("AWDL_CoexWidth", wb);
+            ITL_DIAG(root->setProperty("AWDL_CoexWidth", wb));
         }
-        root->setProperty("AWDL_CoexSearch6", awdlCoexSearch6Active);
+        ITL_DIAG(root->setProperty("AWDL_CoexSearch6", awdlCoexSearch6Active));
         const CoexU32Property props34[] = {
         {"AWDL_CoexSearch6Dwells", awdlCoexSearch6Dwells},
         {"AWDL_CoexCountryNotices", awdlCoexCountryNotices},
@@ -8782,7 +8960,7 @@ static void coexistencePublish()
         {"AWDL_CoexCountryLastStatus", awdlCoexCountryLastStatus}
         };
         publishCoexU32(root, props34, nitems(props34));
-        root->setProperty("AWDL_CoexCountryLearned", awdlCoexCountryLearned);
+        ITL_DIAG(root->setProperty("AWDL_CoexCountryLearned", awdlCoexCountryLearned));
         const CoexU32Property props35[] = {
         {"AWDL_CoexCountryPolls", awdlCoexCountryPolls},
         {"AWDL_CoexCountryPollFinds", awdlCoexCountryPollFinds},
@@ -8790,9 +8968,9 @@ static void coexistencePublish()
         {"AWDL_CoexBeaconHints", awdlCoexBeaconHints}
         };
         publishCoexU32(root, props35, nitems(props35));
-        root->setProperty("AWDL_CoexOverlap", awdlCoexOverlapState, 8);
-        root->setProperty("AWDL_CoexPeer5GHz", awdlCoexPeer5G, 32);
-        root->setProperty("AWDL_CoexStation44", awdlCoexStation44);
+        ITL_DIAG(root->setProperty("AWDL_CoexOverlap", awdlCoexOverlapState, 8));
+        ITL_DIAG(root->setProperty("AWDL_CoexPeer5GHz", awdlCoexPeer5G, 32));
+        ITL_DIAG(root->setProperty("AWDL_CoexStation44", awdlCoexStation44));
         const CoexU32Property props36[] = {
         {"AWDL_CoexPeer5GHzFrames", awdlCoexPeer5GFrames},
         {"AWDL_CoexPeer5GHzChanges", awdlCoexPeer5GChanges}
@@ -8810,7 +8988,7 @@ static void coexistencePublish()
             else
                 snprintf(text, sizeof(text), "nearby now: 149 %u, 44 %u, neither %u; both 44 and 149 never seen; "
                          "frames %u", c.on149, c.on44, c.other, awdlPeerChanFrames);
-            root->setProperty("AWDL_PeerChannels", text);
+            ITL_DIAG(root->setProperty("AWDL_PeerChannels", text));
         }
         {
             // The multi-peer guards from the alpha.2 review: how often each one acted.
@@ -8820,7 +8998,7 @@ static void coexistencePublish()
                      "agreement retries %u", awdlRxDup.replaced, awdlRxBaReleaseStale, awdlCoexBaRxDeclined,
                      awdlCoexBaRxCancelled, awdlCoexPeerCacheReplaced, awdlPeerTxAggRetries, awdlPeerTxOrderWaits,
                      awdlPeerTxRetries);
-            root->setProperty("AWDL_MultiPeerGuards", guards);
+            ITL_DIAG(root->setProperty("AWDL_MultiPeerGuards", guards));
         }
         const CoexU32Property props37[] = {
         {"AWDL_CoexCountryFailures", awdlCoexCountryFailures},
@@ -8830,14 +9008,14 @@ static void coexistencePublish()
         {"AWDL_CoexLeaveNotices", awdlCoexLeaveNotices}
         };
         publishCoexU32(root, props37, nitems(props37));
-        root->setProperty("AWDL_CoexMovePending", awdlCoexMovePending);
+        ITL_DIAG(root->setProperty("AWDL_CoexMovePending", awdlCoexMovePending));
         const CoexU32Property props38[] = {
         {"AWDL_CoexForwardRefused", awdlCoexForwardRefused},
         {"AWDL_CoexForwardMalformed", awdlCoexForwardMalformed}
         };
         publishCoexU32(root, props38, nitems(props38));
     }
-    root->setProperty("AWDL_CoexReclaimRefused", awdlReclaimRefused, 32);
+    ITL_DIAG(root->setProperty("AWDL_CoexReclaimRefused", awdlReclaimRefused, 32));
 }
 // When a payload-sized frame last went out to, or came in from, a peer. Queue depth alone says
 // nothing about a transfer: the listener's queue always holds the one small AWDL advertisement or
@@ -9562,7 +9740,42 @@ static AWDLSlotChange awdlSlotChanges[128];
 static unsigned awdlSlotChangeCount;
 static AWDL::PeerSlots awdlLastSlots;
 static bool awdlHaveSlots;
+static uint32_t awdlLivePeerActions;   // action frames parsed on the live receive path
 static uint32_t awdlSlots6Frames[17];
+#if ITL_DIAG_ENABLED
+// AWDL_PeerSlots / AWDL_SlotChanges: the phone's own time split, as it announced it in action frames
+// (channel 6 / 149 / 44 / 36 / off / other entries), plus every change with its uptime. A 1-of-6
+// split would explain the 100 ms receive window seen in AWDL_RxGap7 without any driver fault.
+static void awdlPeerSlotPublish()
+{
+    IORegistryEntry *root = IORegistryEntry::getRegistryRoot();
+    if (!root)
+        return;
+    char text[256];
+    if (awdlHaveSlots) {
+        snprintf(text, sizeof(text), "ch6 %u, ch149 %u, ch44 %u, ch36 %u, off %u, other %u; changes %u",
+                 unsigned(awdlLastSlots.channel6), unsigned(awdlLastSlots.channel149),
+                 unsigned(awdlLastSlots.channel44), unsigned(awdlLastSlots.channel36),
+                 unsigned(awdlLastSlots.off), unsigned(awdlLastSlots.other), awdlSlotChangeCount);
+    } else {
+        snprintf(text, sizeof(text), "no slot announcement heard; changes 0");
+    }
+    root->setProperty("AWDL_PeerSlots", text);
+    const unsigned shown = awdlSlotChangeCount < 32 ? awdlSlotChangeCount : 32;
+    if (shown) {
+        static char lines[32 * 34 + 32];
+        size_t used = 0;
+        for (unsigned i = awdlSlotChangeCount - shown; i < awdlSlotChangeCount && used + 1 < sizeof(lines); ++i) {
+            const AWDLSlotChange &c = awdlSlotChanges[i];
+            appendFmt(lines, sizeof(lines), used, "%u:%u/%u/%u/%u/o%u;", c.uptimeMs,
+                      unsigned(c.slots.channel6), unsigned(c.slots.channel149),
+                      unsigned(c.slots.channel44), unsigned(c.slots.channel36), unsigned(c.slots.off));
+        }
+        lines[used] = 0;
+        root->setProperty("AWDL_SlotChanges", lines);
+    }
+}
+#endif
 static uint32_t awdlFlightOK[10], awdlFlightFail[10];
 static AWDL::TxServiceStats awdlTxService;
 static uint32_t awdlTxWindowFullExits, awdlTxStackEmptyExits;
@@ -9591,6 +9804,9 @@ static AWDL::BaTrace awdlBaTrace;
 static uint32_t awdlBaTracePublished;
 // The peer's schedule is always tracked (it only counts); -awdlpeerpause acts on it.
 static AWDL::PeerSchedule awdlPeerSchedule;
+// Entry count from the peer's own channel-sequence table (TLV 18 value[0] + 1). TLV 18 we send
+// must announce the same count; 0 means we have not heard one yet.
+volatile uint32_t awdlPeerSlotAnnounced;
 static AWDL::PeerPauseState awdlPeerPauseState;
 static AWDL::PeerBulkState awdlPeerBulk;
 static bool awdlPeerPause;
@@ -9736,11 +9952,11 @@ static void mccProbePublish()
 {
     auto *root = IORegistryEntry::getRegistryRoot();
     if (auto *samples = OSData::withBytes(mccSamples, unsigned(mccSampleCount * sizeof(mccSamples[0])))) {
-        root->setProperty("ITLMCCSamples", samples);
+        ITL_DIAG(root->setProperty("ITLMCCSamples", samples));
         samples->release();
     }
     if (auto *notices = OSData::withBytes(mccNotices, unsigned(mccNoticeCount * sizeof(mccNotices[0])))) {
-        root->setProperty("ITLMCCNotices", notices);
+        ITL_DIAG(root->setProperty("ITLMCCNotices", notices));
         notices->release();
     }
     const CoexU32Property props62[] = {
@@ -9784,7 +10000,7 @@ static void keepSample(const char *key, const uint8_t *frame, size_t length)
     if (root->getProperty(key))
         return;
     if (auto *sample = OSData::withBytes(frame, unsigned(MIN(length, size_t(1024))))) {
-        root->setProperty(key, sample);
+        ITL_DIAG(root->setProperty(key, sample));
         sample->release();
     }
 }
@@ -9958,6 +10174,7 @@ static void b_recordPeerFrame(const uint8_t *f, int rssi, size_t frameLength, ui
     if (AWDL::knownAddress(awdlBaPeer) && AWDL::sameAddress(f + 10, awdlBaPeer) &&
         AWDL::peerSyncFromAction(f, frameLength, &peerSync)) {
         awdlPeerSchedule.note(peerSync, uptimeMicroseconds(), uint8_t(awdlFixedChannelValue));
+        awdlPeerSlotAnnounced = peerSync.slots;   // entries the peer actually announces, for TLV 18
         ++awdlPeerSyncFrames;
     }
 
@@ -9984,7 +10201,7 @@ static void b_recordPeerFrame(const uint8_t *f, int rssi, size_t frameLength, ui
         awdlLargestPeer[kind] = frameLength;
         if (!awdlRawSamples) {
         } else if (auto *largest = OSData::withBytes(f, unsigned(MIN(frameLength, size_t(2048))))) {
-            IORegistryEntry::getRegistryRoot()->setProperty(kind ? "AWDL_SampleLargestMIF" : "AWDL_SampleLargestPSF", largest);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty(kind ? "AWDL_SampleLargestMIF" : "AWDL_SampleLargestPSF", largest));
             largest->release();
         }
     }
@@ -9994,6 +10211,53 @@ static void b_recordPeerFrame(const uint8_t *f, int rssi, size_t frameLength, ui
 static void b_handoffFrame(IOEthernetController *owner, mbuf_t m, const uint8_t *f, size_t frameLength,
                            int chanidx, int rssi, const AWDL::ActionFrame &decoded, bool fromOwn)
 {
+    // Read-only model of the peer's own channel-sequence table (TLV 18). The monitor path
+    // (b_recordPeerFrame -> receiveObserve) never runs while associated, so this is the only
+    // place a camera session sees it. Nothing here alters the frame or the hand-off.
+    if (!fromOwn && frameLength >= 40 && f[0] == 0xd0) {
+        AWDL::countActionTLVs(awdlPeerTLVs, f, frameLength);
+        ++awdlLivePeerActions;
+        AWDL::PeerSyncInfo syncInfo{};
+        if (AWDL::peerSyncFromAction(f, frameLength, &syncInfo)) {
+            // Snapshot only. Writing awdlPeerSchedule from the RX context raced the plan reader.
+            awdlPeerSlotAnnounced = syncInfo.slots;
+            ++awdlPeerSyncFrames;
+        }
+        AWDL::PeerSlots slots{};
+        if (AWDL::peerSlotsFromAction(f, frameLength, &slots) &&
+            (!awdlHaveSlots || memcmp(&slots, &awdlLastSlots, sizeof(slots))) ) {
+            awdlHaveSlots = true;
+            awdlLastSlots = slots;
+            if (awdlSlotChangeCount < nitems(awdlSlotChanges))
+                awdlSlotChanges[awdlSlotChangeCount++] =
+                    AWDLSlotChange{uint32_t(uptimeMicroseconds() / 1000), slots, 0};
+        }
+    }
+
+    // Every action frame the radio hands us passes here, associated or not. The observer path
+    // (b_recordPeerFrame) only runs in monitor mode, so the peer's channel-sequence table and its
+    // sync parameters were never read in a camera session: TLV 18 and the entry count now come
+    // from here.
+    if (!fromOwn && frameLength >= 40 && (f[0] & 0xfc) == 0xd0) {
+        ++awdlLivePeerActions;
+        AWDL::countActionTLVs(awdlPeerTLVs, f, frameLength);
+        AWDL::PeerSyncInfo liveSync{};
+        if (AWDL::peerSyncFromAction(f, frameLength, &liveSync)) {
+            awdlPeerSchedule.note(liveSync, uptimeMicroseconds(), uint8_t(awdlFixedChannelValue));
+            awdlPeerSlotAnnounced = liveSync.slots;
+            ++awdlPeerSyncFrames;
+        }
+        AWDL::PeerSlots liveSlots{};
+        if (AWDL::peerSlotsFromAction(f, frameLength, &liveSlots)) {
+            if (!awdlHaveSlots || memcmp(&liveSlots, &awdlLastSlots, sizeof(liveSlots))) {
+                awdlHaveSlots = true;
+                awdlLastSlots = liveSlots;
+                if (awdlSlotChangeCount < nitems(awdlSlotChanges))
+                    awdlSlotChanges[awdlSlotChangeCount++] =
+                        AWDLSlotChange{uint32_t(uptimeMicroseconds() / 1000), liveSlots, 0};
+            }
+        }
+    }
     if (awdlServiceMerge && !fromOwn) {
         const uint64_t resetsBefore = awdlServiceCache.resets;
         const uint16_t suiBefore = awdlServiceCache.sui;
@@ -10260,7 +10524,7 @@ coexistenceCycleTask(void *arg)
         awdlCoexWant = !awdlCoexWant;
         ++awdlCoexCycleFlips;
         (void)that->coexistenceListener(sc, awdlCoexWant);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_CoexCycleFlips", awdlCoexCycleFlips, 32);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_CoexCycleFlips", awdlCoexCycleFlips, 32));
     }
     if (!awdlStopping)
         timeout_add_sec(&awdlCoexTimer, awdlCoexCycleSecs);
@@ -11081,6 +11345,7 @@ coexistenceTransmitTask(void *arg)
             that->scheduleSecondManagementStep(sc);   // step 2d: held Block Ack answers, on the second channel
         }
         that->airtimeSample(sc);
+#if ITL_DIAG_ENABLED
         if (awdlCoexBaTraceEnabled && !awdlStopping && awdlCoexAdded && awdlCoexGeneration == sc->sc_generation) {
             const uint64_t now = uptimeMicroseconds();
             if (now - awdlCoexBaTimelineLastUS >= 50000ULL) {
@@ -11118,6 +11383,7 @@ coexistenceTransmitTask(void *arg)
                 }
             }
         }
+#endif
         const uint64_t publishNow = uptimeMicroseconds();
         if (!awdlStopping && publishNow - awdlCoexLastRoutinePublishUS >= 1000000ULL) {
             awdlCoexLastRoutinePublishUS = publishNow;
@@ -11175,7 +11441,7 @@ coexistenceTransmitTask(void *arg)
                         appendFmt(t, sizeof(t), u, " %u: %u/%u/%u -> %u/%u/%u", e.upS, e.heard, e.handed,
                                       e.refused, e.ok, e.notOurs, e.fails);
                     }
-                    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RxLoss", t);
+                    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RxLoss", t));
                 }
             }
             memcpy(awdlRxLast, now, sizeof(awdlRxLast));
@@ -13478,7 +13744,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
         };
         publishCoexU32(root, props61, nitems(props61));
             if (auto *rateResults = OSData::withBytes(awdlRateResults, sizeof(awdlRateResults))) {
-                root->setProperty("AWDL_TxRateResults", rateResults);
+                ITL_DIAG(root->setProperty("AWDL_TxRateResults", rateResults));
                 rateResults->release();
             }
         const CoexU32Property props60[] = {
@@ -13486,7 +13752,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
         {"AWDL_BtCoexMode", AWDL::btCoexModeFor(awdlBtCoexRequest, IWX_BT_COEX_NW)}
         };
         publishCoexU32(root, props60, nitems(props60));
-        root->setProperty("AWDL_RequestedCountry", awdlCountry);
+        ITL_DIAG(root->setProperty("AWDL_RequestedCountry", awdlCountry));
         const CoexU32Property props59[] = {
         {"AWDL_CountryScans", awdlCountryScans},
         {"AWDL_BackgroundScans", awdlBackgroundScans},
@@ -13500,15 +13766,15 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
         {"AWDL_IntCoalescing", awdlIntCoalescing}
         };
         publishCoexU32(root, props59, nitems(props59));
-        root->setProperty("AWDL_FlightSumUS", awdlFlightSumUS, 64);
-        root->setProperty("AWDL_IdleSumUS", awdlIdleSumUS, 64);
+        ITL_DIAG(root->setProperty("AWDL_FlightSumUS", awdlFlightSumUS, 64));
+        ITL_DIAG(root->setProperty("AWDL_IdleSumUS", awdlIdleSumUS, 64));
         if (auto *o = OSData::withBytes(awdlFlightOK, sizeof(awdlFlightOK))) { root->setProperty("AWDL_FlightOK", o); o->release(); }
         if (auto *o = OSData::withBytes(awdlFlightFail, sizeof(awdlFlightFail))) { root->setProperty("AWDL_FlightFail", o); o->release(); }
         if (auto *o = OSData::withBytes(&awdlTxService, sizeof(awdlTxService))) { root->setProperty("AWDL_TxService", o); o->release(); }
         if (auto *o = OSData::withBytes(&awdlPeerSchedule, sizeof(awdlPeerSchedule))) { root->setProperty("AWDL_PeerSchedule", o); o->release(); }
         if (auto *o = OSData::withBytes(&awdlPeerPauseState, sizeof(awdlPeerPauseState))) { root->setProperty("AWDL_PeerPause", o); o->release(); }
-        root->setProperty("AWDL_PeerSyncFrames", awdlPeerSyncFrames, 32);
-        root->setProperty("AWDL_PeerPauseOn", awdlPeerPause);
+        ITL_DIAG(root->setProperty("AWDL_PeerSyncFrames", awdlPeerSyncFrames, 32));
+        ITL_DIAG(root->setProperty("AWDL_PeerPauseOn", awdlPeerPause));
         if (awdlAwSync) {
             const CoexU32Property props58[] = {
             {"AWDL_AwSyncFrames", awdlAwSyncFrames},
@@ -13516,7 +13782,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             };
             publishCoexU32(root, props58, nitems(props58));
         }
-        root->setProperty("AWDL_PeerBulkActive", awdlPeerBulk.active);
+        ITL_DIAG(root->setProperty("AWDL_PeerBulkActive", awdlPeerBulk.active));
         // About 80 KB, so only a few times while it fills, and once when full.
         if (awdlTxTrace.count && awdlTxTrace.count != awdlTxTracePublished &&
             (awdlTxTrace.full() || awdlTxTrace.count >= awdlTxTracePublished + 1024)) {
@@ -13539,18 +13805,18 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             };
             publishCoexU32(root, props57, nitems(props57));
             if (awdlRadioReports) {
-                root->setProperty("AWDL_RadioReportUS", awdlRadioReportUS, 64);
-                root->setProperty("AWDL_RadioTemperature", awdlRadioTemperature, 32);
-                root->setProperty("AWDL_RadioRxTime", awdlRadioRxTime, 64);
-                root->setProperty("AWDL_RadioTxTime", awdlRadioTxTime, 64);
-                root->setProperty("AWDL_RadioOnTime", awdlRadioOnTime, 64);
+                ITL_DIAG(root->setProperty("AWDL_RadioReportUS", awdlRadioReportUS, 64));
+                ITL_DIAG(root->setProperty("AWDL_RadioTemperature", awdlRadioTemperature, 32));
+                ITL_DIAG(root->setProperty("AWDL_RadioRxTime", awdlRadioRxTime, 64));
+                ITL_DIAG(root->setProperty("AWDL_RadioTxTime", awdlRadioTxTime, 64));
+                ITL_DIAG(root->setProperty("AWDL_RadioOnTime", awdlRadioOnTime, 64));
             }
             if (auto *o = OSData::withBytes(awdlRadioBeacons, sizeof(awdlRadioBeacons))) {
-                root->setProperty("AWDL_RadioBeacons", o);
+                ITL_DIAG(root->setProperty("AWDL_RadioBeacons", o));
                 o->release();
             }
             if (auto *o = OSData::withBytes(awdlRadioOtherData, sizeof(awdlRadioOtherData))) {
-                root->setProperty("AWDL_RadioOtherData", o);
+                ITL_DIAG(root->setProperty("AWDL_RadioOtherData", o));
                 o->release();
             }
         }
@@ -13570,7 +13836,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
         };
         publishCoexU32(root, props55, nitems(props55));
         if (auto *beacons = OSData::withBytes(awdlBeaconCountries, unsigned(awdlBeaconCountryCount * sizeof(awdlBeaconCountries[0])))) {
-            root->setProperty("AWDL_BeaconCountries", beacons);
+            ITL_DIAG(root->setProperty("AWDL_BeaconCountries", beacons));
             beacons->release();
         }
         if (awdlBaProbe) {
@@ -13653,10 +13919,10 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
         if (awdlRx) {
             const auto &rxCounts = awdlRxSequences.counts;
             if (auto *rxData = OSData::withBytes(&rxCounts, sizeof(rxCounts))) {
-                root->setProperty("AWDL_RxSequences", rxData);
+                ITL_DIAG(root->setProperty("AWDL_RxSequences", rxData));
                 rxData->release();
             }
-            root->setProperty("AWDL_BaBarReleases", awdlBaBarReleases, 32);
+            ITL_DIAG(root->setProperty("AWDL_BaBarReleases", awdlBaBarReleases, 32));
         }
         const CoexU32Property props48[] = {
         {"AWDL_CountryNotices", awdlCountryNotices},
@@ -13682,7 +13948,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
                 else
                     AWDL::linkLocalFromAddress(awdlLastPeer, peerIP);
                 if (auto *address = OSData::withBytes(peerIP, sizeof(peerIP))) {
-                    root->setProperty("AWDL_PeerLinkLocal", address);
+                    ITL_DIAG(root->setProperty("AWDL_PeerLinkLocal", address));
                     address->release();
                 }
             }
@@ -13703,13 +13969,13 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             for (uint32_t i = 0; i < held; ++i)
                 ordered[i] = awdlServiceLog.entries[(start + i) % kept];
             if (auto *changes = OSData::withBytes(ordered, unsigned(held * sizeof(ordered[0])))) {
-                root->setProperty("AWDL_ServiceChanges", changes);
+                ITL_DIAG(root->setProperty("AWDL_ServiceChanges", changes));
                 changes->release();
             }
-            root->setProperty("AWDL_ServiceChangeTotal", awdlServiceLog.total, 32);
+            ITL_DIAG(root->setProperty("AWDL_ServiceChangeTotal", awdlServiceLog.total, 32));
         }
         if (awdlNoPeerPsf)
-            root->setProperty("AWDL_PeerPsfKept", awdlPeerPsfKept, 32);
+            ITL_DIAG(root->setProperty("AWDL_PeerPsfKept", awdlPeerPsfKept, 32));
         if (awdlWide80) {
             const CoexU32Property props45[] = {
             {"AWDL_Wide80State", awdlWide80State},
@@ -13718,7 +13984,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             {"AWDL_Wide80HeFrames", awdlWide80HeFrames}
             };
             publishCoexU32(root, props45, nitems(props45));
-            root->setProperty("AWDL_Wide80Live", awdlWide80Live);
+            ITL_DIAG(root->setProperty("AWDL_Wide80Live", awdlWide80Live));
             if (awdlTx80) {
                 const CoexU32Property props44[] = {
                 {"AWDL_Tx80Requested", awdlTx80Requested},
@@ -13730,7 +13996,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
                 publishCoexU32(root, props44, nitems(props44));
             }
             if (awdlAdvertise80)
-                root->setProperty("AWDL_Advertise80Frames", awdlAdvertise80Frames, 32);
+                ITL_DIAG(root->setProperty("AWDL_Advertise80Frames", awdlAdvertise80Frames, 32));
         }
         if (awdlServiceMerge) {
             const CoexU32Property props43[] = {
@@ -13752,7 +14018,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             publishCoexU32(root, props42, nitems(props42));
         }
         if (auto *tlvs = OSData::withBytes(awdlPeerTLVs, sizeof(awdlPeerTLVs))) {
-            root->setProperty("AWDL_PeerTLVCounts", tlvs);
+            ITL_DIAG(root->setProperty("AWDL_PeerTLVCounts", tlvs));
             tlvs->release();
         }
         const CoexU32Property props41[] = {
@@ -13774,19 +14040,19 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
         };
         publishCoexU32(root, props41, nitems(props41));
         if (auto *rxRates = OSData::withBytes(awdlRxRates, sizeof(awdlRxRates))) {
-            root->setProperty("AWDL_RxRates", rxRates);
+            ITL_DIAG(root->setProperty("AWDL_RxRates", rxRates));
             rxRates->release();
         }
         if (auto *skipped = OSData::withBytes(awdlDataSkips.skippedLengths, sizeof(awdlDataSkips.skippedLengths))) {
-            root->setProperty("AWDL_SkipLengths", skipped);
+            ITL_DIAG(root->setProperty("AWDL_SkipLengths", skipped));
             skipped->release();
         }
         if (auto *parsedLengths = OSData::withBytes(awdlDataSkips.parsedLengths, sizeof(awdlDataSkips.parsedLengths))) {
-            root->setProperty("AWDL_ParsedLengths", parsedLengths);
+            ITL_DIAG(root->setProperty("AWDL_ParsedLengths", parsedLengths));
             parsedLengths->release();
         }
         if (auto *types = OSData::withBytes(awdlAir.typesToUs, sizeof(awdlAir.typesToUs))) {
-            root->setProperty("AWDL_AirTypesToUs", types);
+            ITL_DIAG(root->setProperty("AWDL_AirTypesToUs", types));
             types->release();
         }
         if (awdlPeerProbeCount) {
@@ -13799,7 +14065,7 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
                 appendFmt(table, sizeof(table), used, "..:%02x:%02x acks %u of %u rssi %d; ",
                               p.address[4], p.address[5], p.acked, p.tries, p.rssi);
             }
-            root->setProperty("AWDL_AckPeers", table);
+            ITL_DIAG(root->setProperty("AWDL_AckPeers", table));
         }
         if (awdlAckProbe) {
             static const char *const acked[] = {"AWDL_AckPeerAWDLOK", "AWDL_AckPeerHardwareOK", "AWDL_AckControlAWDLOK", "AWDL_AckControlHardwareOK", "AWDL_AckPeerNeighborOK", "AWDL_AckPeerEchoOK", "AWDL_AckPeerForeignOK"};
@@ -13807,10 +14073,10 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             static const char *const retries[] = {"AWDL_AckPeerAWDLRetries", "AWDL_AckPeerHardwareRetries", "AWDL_AckControlAWDLRetries", "AWDL_AckControlHardwareRetries", "AWDL_AckPeerNeighborRetries", "AWDL_AckPeerEchoRetries", "AWDL_AckPeerForeignRetries"};
             static const char *const last[] = {"AWDL_AckPeerAWDLLastFailure", "AWDL_AckPeerHardwareLastFailure", "AWDL_AckControlAWDLLastFailure", "AWDL_AckControlHardwareLastFailure", "AWDL_AckPeerNeighborLastFailure", "AWDL_AckPeerEchoLastFailure", "AWDL_AckPeerForeignLastFailure"};
             for (unsigned i = 0; i < 7; i++) {
-                root->setProperty(acked[i], awdlAcks.acked[i], 32);
-                root->setProperty(failed[i], awdlAcks.failed[i], 32);
-                root->setProperty(retries[i], awdlAcks.retries[i], 32);
-                root->setProperty(last[i], awdlAcks.lastFailure[i], 32);
+                ITL_DIAG(root->setProperty(acked[i], awdlAcks.acked[i], 32));
+                ITL_DIAG(root->setProperty(failed[i], awdlAcks.failed[i], 32));
+                ITL_DIAG(root->setProperty(retries[i], awdlAcks.retries[i], 32));
+                ITL_DIAG(root->setProperty(last[i], awdlAcks.lastFailure[i], 32));
             }
         }
 }
@@ -13990,12 +14256,12 @@ receiveTask(void *arg)
             }
             auto *root = IORegistryEntry::getRegistryRoot();
             if (auto *stalls = OSData::withBytes(awdlTxStalls, unsigned(awdlTxStallCount * sizeof(awdlTxStalls[0])))) {
-                root->setProperty("AWDL_TxStalls", stalls);
+                ITL_DIAG(root->setProperty("AWDL_TxStalls", stalls));
                 stalls->release();
             }
             if (awdlTxStallCount >= 2) {
                 awdlWindow = 1;
-                root->setProperty("AWDL_TxWindow", awdlWindow, 32);
+                ITL_DIAG(root->setProperty("AWDL_TxWindow", awdlWindow, 32));
             }
             awdlTxBusySinceUS = 0;
             { itlFwNoteRestart(1); task_add(systq, &sc->init_task); }
@@ -14189,6 +14455,23 @@ d1_rxAwdlHandleFrame(struct iwx_softc *sc, struct ieee80211com *ic, IOEthernetCo
                 AWDL::parseAction(cf, coexLen, &coexAction) == AWDL::ParseResult::Valid) {
                 const uint64_t heardUS = uptimeMicroseconds();
                 const bool fromOwnAddr = awdlCoexAddrKnown && AWDL::sameAddress(cf + 10, awdlCoexAddr);
+                // The peer's own channel-sequence table (TLV 18) is only readable here: the
+                // monitor observe path never runs while associated. Snapshots only, no model writes.
+                if (!fromOwnAddr) {
+                    AWDL::countActionTLVs(awdlPeerTLVs, cf, coexLen);
+                    AWDL::PeerSyncInfo slotSync{};
+                    if (AWDL::peerSyncFromAction(cf, coexLen, &slotSync))
+                        awdlPeerSlotAnnounced = slotSync.slots;
+                    AWDL::PeerSlots peerSlots{};
+                    if (AWDL::peerSlotsFromAction(cf, coexLen, &peerSlots) &&
+                        (!awdlHaveSlots || memcmp(&peerSlots, &awdlLastSlots, sizeof(peerSlots)))) {
+                        awdlHaveSlots = true;
+                        awdlLastSlots = peerSlots;
+                        if (awdlSlotChangeCount < nitems(awdlSlotChanges))
+                            awdlSlotChanges[awdlSlotChangeCount++] =
+                                AWDLSlotChange{uint32_t(heardUS / 1000), peerSlots, 0};
+                    }
+                }
                 const bool secondChannel = chanValid && scheduleSecondReceiveChannel(ic, unsigned(chanidx));
                 const bool ourChannel = chanValid && unsigned(chanidx) == awdlCoexChannel;
                 if (secondChannel) {
@@ -14452,6 +14735,14 @@ d1_rxAwdlHandleFrame(struct iwx_softc *sc, struct ieee80211com *ic, IOEthernetCo
                     awdlSchedSecondBaRx += baThere;
                     if (AWDL::parseAddbaRequest(cf, coexLen, awdlCoexAddr, &request) && awdlFrame) {
                         ++awdlCoexBaRequests;
+                        if (awdlCoexBaReqWinSeen != request.window) {
+                            awdlCoexBaReqWinSeen = request.window;
+                            char w[72];
+                            snprintf(w, sizeof(w), "asked %u, granted %u, our cap %u", request.window,
+                                     request.window && request.window <= AWDL::kBaWindowMax ? request.window :
+                                     AWDL::kBaWindowMax, AWDL::kBaWindowMax);
+                            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_PeerBaReqWin", w));
+                        }
                         coexistenceBlockAckEvent('Q', request.token, request.tid, 0);
                         if (request.immediate) {
                             // The peer's slot, or a free one with -awdlmultipeer (slot 0 only without it).
@@ -15354,6 +15645,24 @@ iwx_rx_mpdu_mq(struct iwx_softc *sc, mbuf_t m, void *pktdata,
      * And we must allow the same CCMP PN for subframes following the
      * first subframe. Otherwise they would be discarded as replays.
      */
+#if ITL_DIAG_ENABLED
+    // Every AWDL data frame, by TID, whether or not it arrived inside an A-MSDU: the video class'
+    // counter is the one that has to move for a session to be busy.
+    if (mbuf_len(m) >= 24) {
+        static const uint8_t kAwdlBssidTid[6] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
+        struct ieee80211_frame *wh = mtod(m, struct ieee80211_frame *);
+        if (!memcmp(wh->i_addr3, kAwdlBssidTid, 6)) {
+            const int tid = awdlRxTidOf(wh, size_t(mbuf_len(m)));
+            if (tid >= 0) {
+                ITL_DIAG(++awdlRxTidFrames[tid]);
+                if (tid == 7)
+                    awdlRxGapNote7();
+                if (desc->mac_flags2 & IWX_RX_MPDU_MFLG2_AMSDU)
+                    ITL_DIAG(++awdlRxTidSubframes[tid]);
+            }
+        }
+    }
+#endif
     if (desc->mac_flags2 & IWX_RX_MPDU_MFLG2_AMSDU) {
         struct ieee80211_frame *wh = mtod(m, struct ieee80211_frame *);
         static const uint8_t kAwdlBssidAmsdu[6] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
@@ -17334,8 +17643,8 @@ void ItlIwx::applyMacAddress(struct iwx_softc *sc, const uint8_t *address)
     ++(result ? awdlMacApplyFailures : awdlMacApplies);
     sessionLog("firmware address set %s (%d)\n", result ? "failed" : "ok", result);
     transmitLog("MAC context address change result %d\n", result);
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MacContextResult", uint64_t(result ? 1 : 0), 32);
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MacContextGeneration", sc->sc_generation, 32);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MacContextResult", uint64_t(result ? 1 : 0), 32));
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MacContextGeneration", sc->sc_generation, 32));
 }
 
 /* Batch B: record the source address of a built sync frame and service samples. */
@@ -21842,7 +22151,7 @@ static void itlFwDiagPublish()
                   itlFwLastTimeoutCmd, (unsigned long long)(itlFwLastTimeoutUS / 1000));
     for (unsigned i = 1; i < 13 && used + 1 < sizeof(text); ++i)
         appendFmt(text, sizeof(text), used, " %u", itlFwRestartSites[i]);
-    root->setProperty("ITLFwRestarts", text);
+    ITL_DIAG(root->setProperty("ITLFwRestarts", text));
     char rec[1400] = {};
     used = 0;
     const uint32_t n = itlFwCrashCount < 4 ? itlFwCrashCount : 4;
@@ -21856,7 +22165,7 @@ static void itlFwDiagPublish()
             r.gen, r.valid, r.id, r.trm0, r.trm1, r.blink2, r.ilink1, r.ilink2, r.d1, r.d2, r.d3, r.lastCmd, r.hcmd,
             r.gp2, r.uvalid, r.uid, r.ublink1, r.ublink2, r.uilink1, r.uilink2, r.ud1, r.ud2, r.ud3, r.ucmd);
     }
-    root->setProperty("ITLFwCrashRecords", rec);
+    ITL_DIAG(root->setProperty("ITLFwCrashRecords", rec));
     if (itlFwCrashCount) {   // the newest crash's command history, oldest first: id/len@ms-before
         const ItlFwCrashRecord &r = itlFwCrashRecords[(itlFwCrashCount - 1) % 4];
         char hist[640] = {};
@@ -21865,7 +22174,7 @@ static void itlFwDiagPublish()
         for (uint32_t k = 0; k < r.histCount && hu + 1 < sizeof(hist); ++k)
             appendFmt(hist, sizeof(hist), hu, " 0x%x/%u@-%u", r.histCode[k], r.histLen[k],
                           r.histMsBefore[k]);
-        root->setProperty("ITLFwCrashCmds", hist);
+        ITL_DIAG(root->setProperty("ITLFwCrashCmds", hist));
         // The newest crash's full tables, raw (a word that read 0 is printed as 0).
         static char raw[1024];   // static: this runs only from the coex task, and the stack already holds rec and hist
         raw[0] = '\0';
@@ -21877,7 +22186,7 @@ static void itlFwDiagPublish()
         appendFmt(raw, sizeof(raw), ru, "; umac %u words", itlFwRawUmacCount);
         for (unsigned k = 0; k < itlFwRawUmacCount && ru + 1 < sizeof(raw); ++k)
             appendFmt(raw, sizeof(raw), ru, " %x", itlFwRawUmac[k]);
-        root->setProperty("ITLFwCrashRaw", raw);
+        ITL_DIAG(root->setProperty("ITLFwCrashRaw", raw));
     }
 }
 
@@ -21931,7 +22240,7 @@ static void scheduleStatusPublish()
                  (unsigned long long)(awdlSchedFallbackSinceUS / 1000000), awdlSchedSpState, next,
                  awdlSchedFallbacks, awdlSchedFaultPolicy.faults);
     }
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedStatus", st);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedStatus", st));
 }
 
 static void scheduleSessionProtectionPublish()
@@ -21969,7 +22278,7 @@ static void scheduleSessionProtectionPublish()
              awdlSchedSpStarts, awdlSchedSpEnds, awdlSchedSpFails, (unsigned long long)(awdlSchedSpInUS / 1000),
              awdlSchedSpLisIn, awdlSchedSpStaIn, (unsigned long long)(out / 1000), awdlSchedSpLisOut,
              awdlSchedSpStaOut, awdlSchedLeaveCancels, awdlSchedLeaveCancelErr, awdlSchedTransitionSkips);
-    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSp", text);
+    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSp", text));
     {
         // start delay (send to start notification) and real length, host time, in µs; AWDL frames
         // (action + data) received while a session ran and while none did.
@@ -21982,14 +22291,14 @@ static void scheduleSessionProtectionPublish()
                  (unsigned long long)awdlSchedSpDelayMaxUS,
                  (unsigned long long)(awdlSchedSpEnds ? awdlSchedSpLenMinUS : 0), (unsigned long long)awdlSchedSpLenMaxUS,
                  awdlSchedSpAwdlIn, awdlTotal > awdlSchedSpAwdlIn ? awdlTotal - awdlSchedSpAwdlIn : 0);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSpTiming", n3);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSpTiming", n3));
         char sv[220];
         snprintf(sv, sizeof(sv), "lead %llu us; early %u (mean %llu us); late <1 ms %u, <2 %u, <4 %u, <8 %u, >=8 %u, max %llu us; "
                  "asked mid-run %u", (unsigned long long)awdlSchedLeadUS, awdlSchedStartEarly,
                  (unsigned long long)(awdlSchedStartEarly ? awdlSchedStartEarlySumUS / awdlSchedStartEarly : 0),
                  awdlSchedStartLate1, awdlSchedStartLate2, awdlSchedStartLate4, awdlSchedStartLate8, awdlSchedStartLateMore,
                  (unsigned long long)awdlSchedStartLateMaxUS, awdlSchedStartMidRun);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedStartVsRun", sv);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedStartVsRun", sv));
         if (awdlSchedSkew) {
             char sk[300];
             snprintf(sk, sizeof(sk), "sync build->tx n %u mean %llu max %llu us (<1 %u <2 %u <4 %u <8 %u >=8 ms %u); "
@@ -22003,7 +22312,7 @@ static void scheduleSessionProtectionPublish()
                      (long long)awdlSkewLastUS, awdlSkewBucket[0], awdlSkewBucket[1], awdlSkewBucket[2],
                      awdlSkewBucket[3], awdlSkewBucket[4], awdlSkewBucket[5], awdlSkewBucket[6], awdlSkewLate,
                      awdlSkewEarly, awdlSkewNoMatch);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSkew", sk);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSkew", sk));
             char fe[460];
             snprintf(fe, sizeof(fe), "on-air clock %s (used %u, rejected %u); following %s; master frames n %u (no match %u): our error mean %lld min %lld max %lld last %lld us, "
                      "|err| <0.25 %u <0.5 %u <1 %u <2 %u <4 %u <8 %u >=8 ms %u, master later %u earlier %u; rx delay mean %llu max %llu us, "
@@ -22017,7 +22326,7 @@ static void scheduleSessionProtectionPublish()
                      (unsigned long long)((awdlFollowN + awdlFollowNoMatch) ? awdlFollowLatSumUS / (awdlFollowN + awdlFollowNoMatch) : 0),
                      (unsigned long long)awdlFollowLatMaxUS, awdlFollowLatBucket[0], awdlFollowLatBucket[1], awdlFollowLatBucket[2],
                      awdlFollowLatBucket[3], awdlFollowLatBucket[4], awdlFollowLatBucket[5], awdlFollowLatBucket[6]);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedFollowErr", fe);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedFollowErr", fe));
         }
         {
             char sd[600];
@@ -22037,7 +22346,7 @@ static void scheduleSessionProtectionPublish()
                      ms(awdlStartBlockUS[2]), ms(awdlStartBlockUS[3]), ms(awdlStartBlockUS[4]), ms(awdlStartBlockUS[5]),
                      ms(awdlStartBlockUS[6]), ms(awdlStartBlockUS[7]), ms(awdlStartBlockUS[8]), unsigned(awdlStartLastBlock),
                      ms(awdlStartFirstSessionUS), ms(awdlStartFirstOkUS), awdlSchedSpFailedStarts);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedStart", sd);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedStart", sd));
         }
         if (awdlSchedSkew || awdlSyncFirst) {
             char sf[300];
@@ -22053,20 +22362,20 @@ static void scheduleSessionProtectionPublish()
                      (unsigned long long)(awdlSyncLatAggBusyN ? awdlSyncLatAggBusySumUS / awdlSyncLatAggBusyN : 0),
                      awdlSyncFirstHolds, awdlSyncFirstHeldTicks, awdlSyncFirstTimeouts,
                      (unsigned long long)awdlSyncFirstHoldMaxUS, awdlSyncFirstPumpSkips);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSyncFirst", sf);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSyncFirst", sf));
         }
         if (awdlSchedSyncTx) {
             char st[120];
             snprintf(st, sizeof(st), "%s; sync frames in a listener session %u, held (no session) %u",
                      scheduleSyncTransmitGated() ? "on" : "waiting", awdlSchedSyncTxInSession, awdlSchedSyncTxHeld);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSyncTx", st);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSyncTx", st));
         }
         if (awdlSchedHandover) {
             char ho[160];
             snprintf(ho, sizeof(ho), "on; trimmed %u (mean %llu us), not trimmable %u; end wakes %u", awdlSchedHandoverTrims,
                      (unsigned long long)(awdlSchedHandoverTrims ? awdlSchedHandoverTrimSumUS / awdlSchedHandoverTrims : 0),
                      awdlSchedHandoverSkipped, awdlSchedHandoverWakes);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedHandover", ho);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedHandover", ho));
         }
     }
     {
@@ -22082,20 +22391,20 @@ static void scheduleSessionProtectionPublish()
                  (unsigned long long)(awdlSchedFollowLateN ? awdlSchedFollowLateSumUS / awdlSchedFollowLateN : 0),
                  (unsigned long long)awdlSchedFollowLateMaxUS, awdlSchedAdvertiseServed, awdlSchedAdvertiseRefused,
                  awdlSchedAdvertiseUnavailable, awdlSchedEntryZeroAdvertised);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedFollow", n4);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedFollow", n4));
         if (awdlSchedHonorOff) {
             // whether macOS has AWDL on, and the follower ticks and timed sends skipped while it was off.
             char off[96];
             snprintf(off, sizeof(off), "macOS awdl %s; skipped ticks %u stale sends %u", awdlSyncOn ? "on" : "off",
                      awdlSchedOffSkips, awdlSchedOffStale);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedAwdlOff", off);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedAwdlOff", off));
         }
         if (awdlSchedAwStart) {
             // AW-start payloads built for macOS, calls with nothing to post, and early timer fires.
             char aw[96];
             snprintf(aw, sizeof(aw), "built %u refused %u repeat %u", awdlSchedAwStartServed, awdlSchedAwStartRefused,
                      awdlSchedAwStartRepeat);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedAwStart", aw);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedAwStart", aw));
         }
         if (awdlSchedAwEnd) {
             // AW-end payloads built, ones built more than 20 ms after the AW ended, and AWs that closed after the
@@ -22103,14 +22412,14 @@ static void scheduleSessionProtectionPublish()
             char aw[96];
             snprintf(aw, sizeof(aw), "built %u late %u clock moved %u; open %u", awdlSchedAwEndServed, awdlSchedAwEndLate,
                      awdlSchedAwEndClockMoved, awdlSchedAwOpen ? 1u : 0u);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedAwEnd", aw);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedAwEnd", aw));
         }
         if (awdlSchedExtend) {
             // follower decisions made while AWDL data was active (plan extended) or idle, and 0 entries taken.
             char ex[96];
             snprintf(ex, sizeof(ex), "active ticks %u idle ticks %u; extended entries %u; advertised %u",
                      awdlSchedExtActiveTicks, awdlSchedExtIdleTicks, awdlSchedExtSlots, awdlSchedExtAdvertised);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedExtend", ex);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedExtend", ex));
         }
         // the diagnostic mode, and macOS's plan as the follower last read it.
         char plan[200];
@@ -22118,7 +22427,7 @@ static void scheduleSessionProtectionPublish()
         snprintf(handle, sizeof(handle), "handle %s adds %u removes %u err 0x%x",
                  !awdlSchedHandle ? "off" : awdlSchedHandleOff ? "stopped" : awdlSchedHandleAdded ? "bound" : "waiting",
                  awdlSchedHandleAdds, awdlSchedHandleRemoves, awdlSchedHandleErr);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedHandle", handle);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedHandle", handle));
         {   // the listener's own frames by reported channel, the four busiest
             unsigned top[4] = {}, cnt[4] = {};
             for (unsigned ch = 1; ch < 200; ++ch) {
@@ -22133,7 +22442,7 @@ static void scheduleSessionProtectionPublish()
             char lr[160];
             snprintf(lr, sizeof(lr), "listener on %u/%d MHz; frames by reported channel %u: %u, %u: %u, %u: %u, %u: %u",
                      awdlCoexChannel, awdlCoexOwnWidth, top[0], cnt[0], top[1], cnt[1], top[2], cnt[2], top[3], cnt[3]);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_ListenerRxChan", lr);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_ListenerRxChan", lr));
         }
         if (awdlSchedCh6) {
             char ch6[160];
@@ -22142,7 +22451,7 @@ static void scheduleSessionProtectionPublish()
                      awdlSchedCh6Off ? "stopped" : awdlSchedCh6Added ? "bound" : "waiting", awdlSchedCh6Adds,
                      awdlSchedCh6Err, awdlSchedCh6Sessions, awdlSchedCh6Frames, awdlSchedCh6Dropped,
                      awdlSchedCh6Quiet ? "not advertised" : "advertised", awdlSchedCh6QuietSlots);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6", ch6);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6", ch6));
             if (awdlSchedCh6Peer) {
                 char cp[400] = {};
                 size_t u = 0;
@@ -22153,7 +22462,7 @@ static void scheduleSessionProtectionPublish()
                 appendFmt(cp, sizeof(cp), u, "; on our channel:");
                 for (unsigned n = 0; n < 16 && u + 1 < sizeof(cp); ++n)
                     appendFmt(cp, sizeof(cp), u, " %u", awdlGroupRxSlotListener[n]);
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6Peer", cp);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6Peer", cp));
             }
             if (awdlSchedCh6Tx) {
                 char ct[320];
@@ -22162,7 +22471,7 @@ static void scheduleSessionProtectionPublish()
                          awdlCh6TxQueue, awdlCh6TxErr, awdlCh6TxSetups, awdlCh6TxSessions, awdlCh6TxNoTime, awdlCh6TxBusy,
                          awdlCh6TxBuilt, awdlCh6TxBuildFail, awdlCh6TxSubmitted, awdlCh6TxSubmitErr, awdlCh6TxOK, awdlCh6TxFailed,
                          awdlCh6TxRefusedN, awdlCh6TxRefused);
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6Tx", ct);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6Tx", ct));
             }
             {   // template change -> first frame out carrying it (ms buckets <50 <100 <200 <400 <800 <1600 >=1600)
                 char ad[400] = {};
@@ -22183,13 +22492,13 @@ static void scheduleSessionProtectionPublish()
                 appendFmt(ad, sizeof(ad), u, "; first-out slot:");
                 for (unsigned n = 0; n < 16 && u + 1 < sizeof(ad); ++n)
                     appendFmt(ad, sizeof(ad), u, " %u", awdlAdvSlotFirst[n]);
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_AdvDelay", ad);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_AdvDelay", ad));
                 if (awdlSchedMiFirst) {
                     char mf[200];
                     snprintf(mf, sizeof(mf), "bitmap 0x%08x offset %u us; first MI 149 %u (blocked %u) 6 %u (blocked %u); MI out 149 %u 6 %u",
                              awdlMiBitmap, awdlMiOffsetUS, awdlMiFirst149, awdlMiBlocked149, awdlMiFirst6, awdlMiBlocked6,
                              awdlMiOut149, awdlMiOut6);
-                    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MiFirst", mf);
+                    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MiFirst", mf));
                 }
                 if (awdlSchedMiNow) {   // uptime ms of the last 16 content changes and their first MI out
                     char mn[640] = {};
@@ -22201,7 +22510,7 @@ static void scheduleSessionProtectionPublish()
                         const auto &c = awdlMiChanges[(awdlMiChangeCount - n + k) % 16];
                         appendFmt(mn, sizeof(mn), v, " %u+%u@%u", c.changeMs, c.outMs - c.changeMs, c.channel);
                     }
-                    IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MiNow", mn);
+                    ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_MiNow", mn));
                 }
             }
         }
@@ -22209,7 +22518,7 @@ static void scheduleSessionProtectionPublish()
             char umi[96];
             snprintf(umi, sizeof(umi), "on; sent in AW %u, untimed %u, after hold %u", awdlUmiInAw, awdlUmiUntimed,
                      awdlUmiLate);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Umi", umi);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Umi", umi));
         }
         if (awdlSchedMacChan) {
             char mac[224];
@@ -22219,7 +22528,7 @@ static void scheduleSessionProtectionPublish()
                      awdlSchedMacChanPicked, awdlSchedMacChanFollowed, awdlSchedMacChanFromPlan,
                      awdlSchedMacChanUnusable, awdlSchedMacChanNone, !awdlSchedSub ? "off " : awdlSchedSubst.from ? "" : "none ",
                      awdlSchedSubst.from, awdlSchedSubst.to, awdlSchedSubst.starts, awdlSchedSubTicks);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedMacChan", mac);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedMacChan", mac));
         }
         if (awdlSchedClock) {
             // addresses as their last two bytes only.
@@ -22235,7 +22544,7 @@ static void scheduleSessionProtectionPublish()
                      awdlSchedElectionClocked, int(awdlSchedElectionMinRssi), awdlSchedElectionWeakSkips,
                      r.following && r.peer >= 0 && awdlSchedElection.peers[r.peer].haveRssi ?
                          int(awdlSchedElection.peers[r.peer].rssiDbm) : 0);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedElection", elect);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedElection", elect));
             {
                 char peers[640];
                 size_t used = 0;
@@ -22249,7 +22558,7 @@ static void scheduleSessionProtectionPublish()
                                      p.addr[4], p.addr[5], p.view.master[4], p.view.master[5], p.view.height,
                                      (uptimeMicroseconds() - p.heardUS) / 1000, p.haveSync ? 1 : 0);
                 }
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPeers", peers);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPeers", peers));
             }
             if (awdlSchedElectionApple) {
                 // the Apple rules' skips in the last run, and the inputs it used.
@@ -22259,7 +22568,7 @@ static void scheduleSessionProtectionPublish()
                          "macOS rssi %d; election id %u known %u",
                          a.weakSkipped, a.legacySkipped, a.idSkipped, a.badAwSkipped, a.olderSkipped, a.loopSkipped,
                          int(awdlElectionRssiFromMacOS), awdlSelfElectionId, awdlSelfElectionIdKnown);
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedElectionApple", apple);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedElectionApple", apple));
             }
             {
                 // macOS's choice as the follower uses it: on/off, how often it was used or our own election filled
@@ -22274,7 +22583,7 @@ static void scheduleSessionProtectionPublish()
                          awdlSchedMacOSDisagree, awdlMacChoiceParams, awdlMacChoiceAdvertisers,
                          awdlMacChoiceRejected, c.hopCount, c.root[4], c.root[5], c.rootMetric, c.selfMetric,
                          c.haveParent ? c.parent[4] : 0, c.haveParent ? c.parent[5] : 0, (unsigned long long)ageMs);
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedElectionMacOS", mac);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedElectionMacOS", mac));
             }
         }
         snprintf(plan, sizeof(plan), "plan version %u torn %u; slots listener %u station %u other %u; "
@@ -22284,7 +22593,7 @@ static void scheduleSessionProtectionPublish()
                  awdlSchedPlanLast[4], awdlSchedPlanLast[5], awdlSchedPlanLast[6], awdlSchedPlanLast[7],
                  awdlSchedPlanLast[8], awdlSchedPlanLast[9], awdlSchedPlanLast[10], awdlSchedPlanLast[11],
                  awdlSchedPlanLast[12], awdlSchedPlanLast[13], awdlSchedPlanLast[14], awdlSchedPlanLast[15]);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPlan", plan);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPlan", plan));
         {
             // #45: macOS's 5 GHz AirDrop channels now, and the last plan that named a second one.
             const AWDL::PlanMix &m = awdlPlanMix;
@@ -22311,7 +22620,7 @@ static void scheduleSessionProtectionPublish()
             if (AWDL::isFiveGHz(m.station) && m.station != m.now.home)
                 appendFmt(five, sizeof(five), used, " (Wi-Fi on %u: a second channel %u can't be seen)",
                               m.station, m.station);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPlan5G", five);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPlan5G", five));
         }
         if (awdlSchedSecond) {
             // -awdlschedsecond: the second channel's runs and what retuning the listener's PHY cost.
@@ -22343,7 +22652,7 @@ static void scheduleSessionProtectionPublish()
                      awdlSchedSecondPausedPass, awdlSchedSecondPauseUnsettled, awdlSchedSecondSync ? "on" : "off",
                      awdlSchedSecondAdvertised, awdlSchedSecondSyncSent, awdlSchedSecondBaRx,
                      awdlSchedSecondAnswersHeld, awdlSchedSecondAnswersSent);
-            IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSecond", sec);
+            ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedSecond", sec));
         }
     }
 }
@@ -29025,8 +29334,8 @@ iwx_preinit(struct iwx_softc *sc)
                  !!(ic->ic_userflags & IEEE80211_F_NOVHT),
                  !!(ic->ic_flags & IEEE80211_F_HEON), heCommandVersion,
                  rxChains, txChains);
-        IORegistryEntry::getRegistryRoot()->setProperty("ItlwmHEGate",
-                                                       gateText);
+        ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("ItlwmHEGate",
+                                                       gateText));
     }
     
     /* not all hardware can do 5GHz band */
@@ -29085,7 +29394,7 @@ d1_attachAwdlBootArgs(struct iwx_softc *sc, struct ieee80211com *ic)
         if (PE_parse_boot_argn("-awdllog", &dummy, sizeof(dummy)) && !itlLogOn) {
             itlLogOn = true;
             if (OSSerializer *live = OSSerializer::forTarget(nullptr, itlLogSerialize)) {
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Log", live);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Log", live));
                 live->release();
             }
         }
@@ -29383,19 +29692,19 @@ d1_attachAwdlBootArgs(struct iwx_softc *sc, struct ieee80211com *ic)
             awdlDataTx = awdlMacProbe && PE_parse_boot_argn("-awdldatatx", &dummy, sizeof(dummy));
             itlLogOn = true;
             if (OSSerializer *live = OSSerializer::forTarget(nullptr, itlLogSerialize)) {
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Log", live);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Log", live));
                 live->release();
             }
             if (OSSerializer *live = OSSerializer::forTarget(awdlEventLines, itlLogSerialize)) {
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Events", live);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_Events", live));
                 live->release();
             }
             if (OSSerializer *live = OSSerializer::forTarget(nullptr, sessionLogSerialize)) {
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SessionEvents", live);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SessionEvents", live));
                 live->release();
             }
             if (OSSerializer *live = OSSerializer::forTarget(nullptr, transmitLogSerialize)) {
-                IORegistryEntry::getRegistryRoot()->setProperty("AWDL_TXEvents", live);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_TXEvents", live));
                 live->release();
             }
             ic->ic_opmode = IEEE80211_M_MONITOR;
