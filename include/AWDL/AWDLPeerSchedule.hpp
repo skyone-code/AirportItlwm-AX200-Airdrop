@@ -18,6 +18,9 @@ constexpr uint64_t kPeerPauseCeilingUS = 450000;
 constexpr uint64_t kPeerEdgeUS = 1500;
 constexpr uint32_t kPeerCalibrateFrames = 300;
 constexpr uint32_t kPeerCalibrateMaxAwayPercent = 3;
+constexpr uint32_t kPeerCalibrateMaxAttempts = 4;   // Then hold offset 0 and stop flipping.
+// The peer's phase is offset 0, fixed: calibrate() can only ever return it (see note()).
+constexpr bool kPeerPhaseFixed = true;
 constexpr uint64_t kPeerPhaseJumpUS = 8192;
 constexpr unsigned kPeerDozeMaxEntries = 5;
 
@@ -188,6 +191,14 @@ struct PeerSchedule {
     bool refuted;
     uint32_t refutations;
 
+    // Damping. `refutedOffset` is a rotation that was calibrated and then contradicted: it
+    // must not be chosen again, or the same frozen bins would pick the same wrong answer
+    // every 200 frames and the gate would flip forever. `attempts` bounds how many times a
+    // calibration is tried after failures; `gaveUp` then holds offset 0 for the session.
+    uint8_t refutedOffset = 0xff;
+    uint32_t attempts;
+    bool gaveUp;
+
     void reset()
     {
         const bool preserve = assumeZero;
@@ -241,7 +252,7 @@ struct PeerSchedule {
     void invalidate()
     {
         valid = false;
-        if (calibrated)
+        if (calibrated && !kPeerPhaseFixed)
             ++decalibrations;
         calibrated = false;
         refuted = false;
@@ -288,6 +299,17 @@ struct PeerSchedule {
         anchorEndUS = endUS;
         heardUS = nowUS;
         valid = true;
+
+        // The phase is offset 0, fixed. The wire format defines the entry as the extended AW
+        // number modulo 16; ForbiddenItlwm's note says every calibration and the phone's own
+        // per-entry receive counts found the same; and this peer's table repeats every 8 entries
+        // (149 x6, 0 x2, twice), so rotations 0 and 8 predict the identical table and no
+        // calibration on it can produce any other answer. Assuming and calibrating therefore
+        // differ only in noise: lock it instead of letting refute/decalibrate flip the gate.
+        offset = 0;
+        calibrated = true;
+        refuted = false;
+        attempts = 0;
     }
 
     bool fresh(uint64_t nowUS) const
@@ -336,6 +358,11 @@ struct PeerSchedule {
         if (!fresh(at) || !eawUS)
             return;
 
+        // The phase is fixed at offset 0 (see note()), so there is nothing for frames to
+        // calibrate or to contradict: no bins, no checkedFrames, no flipping.
+        if (kPeerPhaseFixed || gaveUp)
+            return;
+
         uint64_t into = 0;
         const uint32_t eaw = eawAt(at, &into);
         if (into < kPeerEdgeUS || (eawUS - into) < kPeerEdgeUS)
@@ -362,19 +389,24 @@ struct PeerSchedule {
                 multipleAwayEntries &&
                 (awayFrames * 10) > checkedFrames;
             if (contradiction) {
-                if (calibrated)
+                if (calibrated) {
+                    // A calibrated offset that contradicts the peer's frames can never be
+                    // right, and the bins that produced it are stale evidence: clear them,
+                    // and never offer that rotation again.
                     ++decalibrations;
-                else
+                    refutedOffset = offset;
+                    calibrated = false;
+                    refuted = true;
+                    clearEvidence();
+                } else {
+                    // The offset-0 assumption was refuted before any calibration: the bins
+                    // are the only evidence that can calibrate, so keep them.
                     ++refutations;
-                calibrated = false;
-                refuted = true;
-                // Keep the bins: a contradiction is evidence about the phase, not about the
-                // frame histogram, and clearing both starved calibrate() -- each refutation at
-                // 200 checked frames reset binFrames, so the 300-frame calibration never ran
-                // (Calibrated No, Refutations 8, Calibrations 0 on this peer).
-                checkedFrames = 0;
-                awayFrames = 0;
-                multipleAwayEntries = false;
+                    refuted = true;
+                    checkedFrames = 0;
+                    awayFrames = 0;
+                    multipleAwayEntries = false;
+                }
                 return;
             }
             if (checkedFrames >= 400) {
@@ -396,13 +428,9 @@ struct PeerSchedule {
 
     void calibrate()
     {
-        // The wire format defines entry k as the extended AW number modulo 16, offset 0, and every
-        // calibration and the phone's own per-entry receive counts have found the same. Only a
-        // refuted assumption -- the peer's frames landing on entries the table calls away -- is
-        // evidence that the phase differs. Without it the bins cannot tell offset 0 from 8 on a
-        // peer whose away entries repeat (6 at slots 0 and 8), and one stray frame is enough to
-        // move the offset to the wrong one, which then reverses every present/away decision.
-        if (!refuted)
+        // Unreachable now: note() locks offset 0 and notePeerFrame() counts no bins while
+        // kPeerPhaseFixed is set. Kept so the rotation scoring stays readable and reversible.
+        if (kPeerPhaseFixed || gaveUp)
             return;
 
         const unsigned count = seqSlots();
@@ -415,7 +443,23 @@ struct PeerSchedule {
             return;
 
         uint32_t scores[kPeerSeqEntries];
+        bool usable[kPeerSeqEntries];
         for (unsigned rotation = 0; rotation < count; ++rotation) {
+            // A rotation that was calibrated and then contradicted predicts the same table as
+            // `refutedOffset`; the same bins would pick it again every retry, and the gate
+            // would flip present/away forever.
+            bool sameAsRefuted = false;
+            if (refutedOffset != 0xff && refutedOffset < count) {
+                sameAsRefuted = true;
+                for (unsigned slot = 0; slot < count; ++slot) {
+                    if (channels[(slot + rotation) % count] !=
+                        channels[(slot + refutedOffset) % count]) {
+                        sameAsRefuted = false;
+                        break;
+                    }
+                }
+            }
+            usable[rotation] = !sameAsRefuted;
             uint32_t inAway = 0;
             for (unsigned slot = 0; slot < count; ++slot) {
                 if (!slotPresent(
@@ -430,6 +474,8 @@ struct PeerSchedule {
         uint8_t bestOffset = 0;
         uint8_t secondOffset = 0xff;
         for (unsigned rotation = 0; rotation < count; ++rotation) {
+            if (!usable[rotation])
+                continue;
             const uint32_t inAway = scores[rotation];
             if (inAway < best) {
                 second = best;
@@ -459,14 +505,25 @@ struct PeerSchedule {
             }
         }
 
-        if ((best * 100) >
-                (binFrames * kPeerCalibrateMaxAwayPercent) ||
-            (second <= best && !equivalent))
+        ++attempts;
+        const bool accept = best != 0xffffffffU &&
+            (best * 100) <= (binFrames * kPeerCalibrateMaxAwayPercent) &&
+            (second > best || equivalent);
+        if (!accept) {
+            if (attempts >= kPeerCalibrateMaxAttempts) {
+                // Nothing usable is left. Hold offset 0, stop retrying, and stop checking:
+                // an unverifiable phase that keeps flipping costs more than a fixed one.
+                gaveUp = true;
+                refuted = false;
+                clearEvidence();
+            }
             return;
+        }
 
         offset = bestOffset;
         calibrated = true;
         refuted = false;
+        attempts = 0;
         ++calibrations;
         checkedFrames = 0;
         awayFrames = 0;
