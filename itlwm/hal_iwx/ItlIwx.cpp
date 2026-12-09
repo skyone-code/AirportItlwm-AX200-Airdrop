@@ -9765,6 +9765,23 @@ static void awdlPeerSlotPublish()
         snprintf(text, sizeof(text), "no slot announcement heard; changes 0");
     }
     root->setProperty("AWDL_PeerSlots", text);
+    if (awdlHaveSlots) {
+        // The raw TLV 18 table, so the bucket counts above can be checked against the bytes
+        // the peer actually sent (e.g. "other 14" being ff ff unused entries, or a channel).
+        char table[240];
+        size_t used = 0;
+        used += snprintf(table + used, sizeof(table) - used,
+                         "n %u h %02x %02x %02x %02x %02x %02x;",
+                         unsigned(awdlLastSlots.count),
+                         unsigned(awdlLastSlots.head[0]), unsigned(awdlLastSlots.head[1]),
+                         unsigned(awdlLastSlots.head[2]), unsigned(awdlLastSlots.head[3]),
+                         unsigned(awdlLastSlots.head[4]), unsigned(awdlLastSlots.head[5]));
+        for (unsigned i = 0; i < awdlLastSlots.count && i < 16 && used + 12 < sizeof(table); ++i)
+            used += snprintf(table + used, sizeof(table) - used, " %u:%02x%02x", i,
+                             unsigned(awdlLastSlots.raw[2 * i]),
+                             unsigned(awdlLastSlots.raw[2 * i + 1]));
+        root->setProperty("AWDL_PeerSlotTable", table);
+    }
     const unsigned shown = awdlSlotChangeCount < 32 ? awdlSlotChangeCount : 32;
     if (shown) {
         static char lines[32 * 34 + 32];

@@ -494,6 +494,13 @@ struct PeerSlots {
     uint8_t channel36;
     uint8_t off;
     uint8_t other;
+
+    // The raw table, so the histogram can be checked against what the peer actually sent.
+    // Written from the same bytes the buckets above are counted from: same length gate
+    // (length >= 40, body >= 6 + 2*count, count <= 16), fixed 32 bytes, no pointer walk.
+    uint8_t count;
+    uint8_t head[6];        // [count-1][format][0][3][0xff][0xff]
+    uint8_t raw[32];        // count pairs of (first, second)
 };
 
 // The slot table is [count][format][0][3][0xff][0xff] followed by count pairs of
@@ -543,6 +550,12 @@ inline bool peerSlotsFromAction(const uint8_t *frame, size_t length,
 
             uint8_t buckets[6] = {0, 0, 0, 0, 0, 0};
             const uint8_t *slotBytes = value + 6;
+            // Snapshot of the 6 header bytes and the up-to-16 pairs, same bounds as the buckets.
+            for (unsigned head = 0; head < 6; ++head)
+                out->head[head] = value[head];
+            out->count = static_cast<uint8_t>(count);
+            for (unsigned index = 0; index < 32; ++index)
+                out->raw[index] = static_cast<uint8_t>(index < 2 * count ? slotBytes[index] : 0);
             for (unsigned index = 0; index < count; ++index) {
                 const uint8_t first = slotBytes[2 * index];
                 const uint8_t second = slotBytes[2 * index + 1];
