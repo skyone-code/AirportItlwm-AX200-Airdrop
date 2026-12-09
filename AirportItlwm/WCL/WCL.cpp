@@ -2286,34 +2286,20 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
     };
     // Single radio, non-SDB: AWDL and the station link share one tuner, so the RTG sequence
     // cannot hold both the AP channel and the AWDL channel.
-    // 2026-08 22:13 probe: reporting the infra channel (153) alone made our sequence collapse to
-    // a single slot pattern while the peer still advertised "149 149 149 0 0 0 0 0 6 149 149 0".
-    // updateSlotsCountConfigs logged "Mismatching channel sequence slots with peer (21/11)", the
-    // Ensemble start UMI (0xb000001) was never acked and start failed after the 3 s window.
-    // So while associated on 5 GHz report the AWDL channel (149) only and let native keep the RTG
-    // window there; 2.4 GHz association keeps the full list.
+    // 2026-09: report every 5 GHz channel and no 2.4 GHz one while associated on 5 GHz. The
+    // sequence native plans comes from this list; 2.4 GHz entries only move the single tuner
+    // away from the stream. This replaces the "149 only" probe, which existed because reporting
+    // the infra channel (153) alone collapsed the sequence to one slot pattern and the Ensemble
+    // start UMI was never acked ("Mismatching channel sequence slots with peer (21/11)").
     const ieee80211_channel *infra =
         (ic->ic_state == IEEE80211_S_RUN && ic->ic_bss) ? ic->ic_bss->ni_chan : nullptr;
     const bool assoc5GHz = infra != nullptr && IEEE80211_IS_CHAN_5GHZ(infra);
-    unsigned awdlIdx = 0;
-    if (assoc5GHz)
-    {
-        for (unsigned i = 1; i <= IEEE80211_CHAN_MAX; ++i)
-        {
-            if (ieee80211_chan2ieee(ic, &ic->ic_channels[i]) == 149 && ic->ic_channels[i].ic_freq != 0)
-            {
-                awdlIdx = i;
-                break;
-            }
-        }
-    }
-    const bool awdlOnly = awdlIdx != 0;
     for (unsigned i = 1; i <= IEEE80211_CHAN_MAX; ++i)
     {
-        if (awdlOnly && i != awdlIdx)
-            continue;
         const ieee80211_channel *channel = channelLive(i);
         if (channel == nullptr)
+            continue;
+        if (assoc5GHz && !IEEE80211_IS_CHAN_5GHZ(channel))
             continue;
         // radarDFS must mirror the real regulatory flag, not be forced: forcing it on 5GHz made
         // native treat the infra channel as radar-DFS and AWDL never came ON at all (no AWDLUmi /
@@ -2346,8 +2332,7 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
     ITL_DIAG(instance->setProperty("ItlwmChannelsInfoLast", last));
 
     char mode[64];
-    snprintf(mode, sizeof(mode), "%s n=%u ch=%u infra=%u", awdlOnly ? "awdl-only" : "full", info->count,
-             awdlOnly ? ieee80211_chan2ieee(ic, &ic->ic_channels[awdlIdx]) : 0u,
+    snprintf(mode, sizeof(mode), "%s n=%u infra=%u", assoc5GHz ? "5ghz-only" : "full", info->count,
              assoc5GHz ? ieee80211_chan2ieee(ic, infra) : 0u);
     ITL_DIAG(instance->setProperty("ItlwmWCLChannelMode", mode));
 
