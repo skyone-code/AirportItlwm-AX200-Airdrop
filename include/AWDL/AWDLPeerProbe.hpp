@@ -496,11 +496,16 @@ inline BuildResult buildDataFrameFromEthernet(const uint8_t *eth,
 
     if (plain)
     {
-        if (available < (24 + 8 + (length - 14)))
+        // #155 point 2: llw0's frames are QoS Data on TID 7 with a plain RFC 1042 LLC/SNAP (0x86dd) and
+        // no 8-byte AWDL data header. Group frames carry QoS No-Ack (0x20), as the camera's RTCP and
+        // mDNS do. The phone's realtime flow is TID 7 as well, so one priority ladder covers both.
+        constexpr uint8_t kLlwQosTid = 7;
+        const bool group = (eth[0] & 1) != 0;
+        if (available < (26 + 8 + (length - 14)))
             return BuildResult::NoSpace;
         for (unsigned i = 0; i < 24; ++i)
             output[i] = 0;
-        output[0] = 0x08;
+        output[0] = 0x88;
         for (unsigned i = 0; i < 6; ++i)
         {
             output[4 + i] = eth[i];
@@ -508,12 +513,14 @@ inline BuildResult buildDataFrameFromEthernet(const uint8_t *eth,
             output[16 + i] = i == 0 ? 0x00 : i == 1 ? 0x25 : i == 2 ? 0x00 : i == 3 ? 0xff : i == 4 ? 0x94 : 0x73;
         }
         write16(output + 22, uint16_t((sequence & 4095) << 4));
+        output[24] = kLlwQosTid;
+        output[25] = group ? 0x20 : 0x00;
         static const uint8_t snap[8] = {0xaa, 0xaa, 3, 0, 0, 0, 0x86, 0xdd};
         for (unsigned i = 0; i < 8; ++i)
-            output[24 + i] = snap[i];
+            output[26 + i] = snap[i];
         for (size_t i = 0; i < length - 14; ++i)
-            output[32 + i] = eth[14 + i];
-        *written = 32 + (length - 14);
+            output[34 + i] = eth[14 + i];
+        *written = 34 + (length - 14);
         return BuildResult::Ready;
     }
 

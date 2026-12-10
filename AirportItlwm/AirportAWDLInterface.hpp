@@ -9,6 +9,7 @@
 #include <AWDL/AWDLTxPass.hpp>
 #include <AWDL/AWDLPeerCache.hpp>
 #include <IOKit/IOLocks.h>
+#include <IOKit/IOTimerEventSource.h>
 #include "AirportItlwmDiag.h"
 
 // The virtual surface is fixed by IO80211AWDLProtocol.  Operations this
@@ -64,6 +65,13 @@ public:
     // arrives; once the send window is nearly over this answers with the peer the UMI went to.
     // The camera path is untouched: its iPhone answers inside the window and this never runs.
     void maybePostSyntheticUmiAck();
+    void maybePostStopUmiAck();
+    // Timer side of the teardown answer. The tick that used to be the only caller
+    // (buildAWDLSyncProbe) stops when AWDL stops sending, so the 250 ms answer arrived late and
+    // was dropped as stale. A one-shot IOTimerEventSource on this interface's work loop keeps
+    // the answer independent of the transmit path.
+    void onStopAckTimer();
+    void onSteerTimer();
     // -itlawdlafack: a frame just arrived from a peer we sent a unicast MI to, so tell io80211
     // the peer answered it. Broadcom's driver reports that as APPLE80211 message 69 with the
     // peer's MAC and an ack byte; IO80211AWDLPeerManager::processUnicastAfStatus is the only
@@ -87,7 +95,7 @@ public:
     bool popTransmitFor(uint8_t *output, size_t capacity, size_t *written,
                         const uint8_t *destination, size_t maxLength);
 
-    unsigned queuedTransmit() const { return transmitQueued + parkedQueued; }
+    unsigned queuedTransmit() const { return transmitQueued + parkedQueued + llwQueued; }
     unsigned heldShortTransmit() const { return transmitHeldShort; }
 
     IOReturn initializeNetwork(IO80211Controller *controller, IOWorkLoop *workLoop,
@@ -391,6 +399,21 @@ private:
     unsigned actionHead = 0, actionQueued = 0, actionAccepted = 0,
              actionDropped = 0;
 
+    // #155 point 2: llw0's frames get their own FIFO, drained ahead of awdl0's bulk ring, so a camera
+    // frame never waits behind a stack of AirDrop frames. The llw0 stream is paced by the phone's RTCP
+    // feedback; a full FIFO drops like a real NIC would, and the sender's transport reads it as loss.
+    static constexpr unsigned llwFrameCapacity = 128;
+    static constexpr size_t llwFrameBytes = 1514;
+    struct LlwFrameSlot {
+        uint16_t length;
+        uint8_t bytes[llwFrameBytes];
+    };
+    LlwFrameSlot llwFrames[llwFrameCapacity] = {};
+    unsigned llwHead = 0, llwQueued = 0, llwDropped = 0, llwPopped = 0;
+public:
+    unsigned queuedCompanion() const { return llwQueued; }
+private:
+
     // awdltxqueue=N, 128..4096 frames held while the radio cannot send.
     // A full queue drops; the sender's transport treats that as loss.
     static constexpr unsigned transmitFrameCapacity = 4096;
@@ -478,6 +501,28 @@ private:
     uint8_t umiAckPending[6] = {};
     volatile bool umiAckPendingValid = false;
     unsigned umiAckPosts = 0;
+
+    // Teardown side of the same answer: native sends the stop UMI, sets WAIT and waits 3 s for
+    // EnsembleUMIStatusDone. Only the peer's AF status moves the ensemble word to 2, and a stop
+    // carries no data frame, so the answer is posted from the periodic tick once the wait runs.
+    uint8_t umiStopAckPeer[6] = {};
+    uint64_t umiStopAckAtUS = 0;
+    unsigned umiStopAckPosts = 0;
+    // One-shot 250 ms source for that answer, created in initializeNetwork on the interface work
+    // loop. Arms/fires are counted so a missing answer can be pinned on the timer itself.
+    IOTimerEventSource *stopAckTimer = nullptr;
+    // -itlawdlstopack=1 arms the 250 ms teardown answer; off by default (§18 needs no extra
+    // answer and a late post is the stray answer withdrawn on 12-08).
+    bool stopAckEnabled = false;
+    // Steering keep-alive (issue155j): re-arms native's one-shot latch once a second while the group
+    // is live, so monitorAWDLState keeps refreshing [pm+0x10298] and never times steering out.
+    // -itlawdlsteerkip=0 disables it.
+    IOTimerEventSource *steerTimer = nullptr;
+    bool steerKeepAliveEnabled = true;
+    unsigned steerLatchArms = 0;
+    unsigned steerLatchIdle = 0;
+    unsigned stopAckTimerArms = 0;
+    unsigned stopAckTimerFires = 0;
     // Answers that came from the send-window fallback instead of a frame from the peer.
     unsigned umiAckSynth = 0;
 

@@ -129,6 +129,7 @@ extern bool featureDefaults();
 #include <AWDL/AWDLDataFrame.hpp>
 #include <AWDL/AWDLRegulatory.hpp>
 #include <AWDL/AWDLBlockAck.hpp>
+#include <AWDL/AWDLRealtime.hpp>
 #include <AWDL/AWDLPeerCache.hpp>
 #include <AWDL/AWDLPeerHandoff.hpp>
 #include <AWDL/AWDLPeerSlot.hpp>
@@ -495,6 +496,9 @@ static uint8_t awdlRxGapChan[kAwdlRxGapBuckets];
 // (bus_dmamap_create allocates MAX(size, 4096)), and without it the mbuf cursor takes several 2048-byte segments.
 // AWDL_AmsduTx reports offered, agreed and enabled; enabled by default, and -awdlamsdutxoff disables it.
 static bool awdlAmsduTx = true;
+// #154 on the associated path: the router-facing station advertises the same VHT baseline MPDU so the
+// firmware enables A-MSDU per TID there too. -awdlinfraamsduoff turns only that one off.
+static bool awdlInfraAmsdu = true;
 static uint32_t awdlAmsduTxOffers, awdlAmsduTxAgreed, awdlAmsduTxRefused, awdlAmsduTxTlcUpdates,
     awdlAmsduTxTlcUnmatched;
 // The largest MPDU iwx_tx's aggregation path takes: the VT-d bounce buffer (4096) less room for nothing else; the
@@ -6725,6 +6729,12 @@ static inline unsigned sendQueuedFrame(IOEthernetController*) { return 0; }
 #endif
 extern bool buildAllowed();
 static bool awdlRx;
+// Diagnostics only: sequence accounting for AWDL peer data, wired independently of
+// awdlRx (the monitor-mode receive test, which is never enabled) so that the
+// existing awdlRxSequences counters stay at zero and noteBaFilterTraffic() keeps
+// its current behaviour.
+static bool awdlRxStats;
+static uint32_t awdlRxStatsGate;
 static bool awdlQueueProbe;
 static bool awdlQueueProbeAttempted;
 bool itlLogOn;
@@ -7812,6 +7822,73 @@ static uint64_t awdlCoexGateSinceUS, awdlCoexGateLimitUS;
 static uint8_t awdlCoexGateKind;
 static uint32_t awdlCoexGateHolds, awdlCoexGateAwayTicks, awdlCoexGateDozeTicks, awdlCoexGateForced;
 static uint32_t awdlCoexGateQueuedPauses;
+
+// #155 point 3: the realtime lease. Owned here because this file is the only place that sees both the
+// schedule gate and the radio's schedule; llw0's frames and the traffic registration refresh it.
+namespace AWDL {
+uint64_t realtimeLeaseUS;
+uint64_t realtimeSessionUS;
+uint64_t realtimeHoldUntilUS;
+}  // namespace AWDL
+
+// -itlawdlrtgate=0 restores the pre-#155 radio behaviour: the lease is never read, the gate and ch6
+// work exactly as they did.
+static bool awdlRtLeaseGate = true;
+
+// A live llw0/RTG session: refreshed within the last 5 s by an llw0 frame or a registration.
+static bool awdlRealtimeNow()
+{
+    return awdlRtLeaseGate && AWDL::realtimeActive(uptimeMicroseconds());
+}
+
+// #155 point 4: ch6's excursion takes ~131 ms per second away from the listener; a camera session cannot
+// pay that. Only meaningful when the plan carries ch6 at all (149-only does not).
+static bool awdlRealtimeSuppressCh6()
+{
+    if (!awdlRtLeaseGate)
+        return false;
+    // The open llw0 socket is the durable half of the condition, the traffic lease and the post-drop
+    // grace are the short-lived halves. Suppressing on traffic alone deadlocks: a drop stops the frames,
+    // the lease lapses, ch6 returns, the radio leaves 149, and the peer never gets back on.
+    if (AWDL::realtimeSessionUp() || AWDL::realtimeHeld(uptimeMicroseconds()))
+        return true;
+    return awdlRealtimeNow();
+}
+
+// ch6 is off unless the handle is bound for this generation, not stopped, and no live session is paying for the
+// excursion. Every path that could put the radio on channel 6 reads this one condition: the advertised schedule and
+// the follower's own decision. It is not a declaration to be read where convenient: a path that skips it is a path
+// that visits ch6.
+static bool awdlCh6SessionReady(int generation)
+{
+    return awdlSchedCh6 && !awdlSchedCh6Off && awdlSchedCh6Added && awdlSchedCh6Gen == generation &&
+        !awdlRealtimeSuppressCh6();
+}
+
+// The plan macOS or the peer hands over keeps its channel-6 entries. Where ch6 is not ready they are the listener's
+// channel instead, as substitutePlan already does for the entries the follower runs on the listener channel, so nothing
+// advertises or visits 6 behind the follower's back.
+static unsigned awdlExcludeCh6Plan(uint8_t *plan, unsigned count, int generation)
+{
+    if (awdlCh6SessionReady(generation) || awdlCoexChannel > 0xff)
+        return 0;
+    unsigned replaced = 0;
+    for (unsigned index = 0; index < count; ++index)
+        if (plan[index] == kAwdlSchedCh6Channel)
+        {
+            plan[index] = uint8_t(awdlCoexChannel);
+            ++replaced;
+        }
+    return replaced;
+}
+static uint32_t awdlSchedCh6PlanReplaced;
+
+// #155 point 3: llw0's data travels on EDCA_AC_VO while the session is live. The hal cannot tell an llw0
+// frame from any other AWDL frame (the llw mark lives in awdl0's transmit ring), so the lease stands in.
+static int awdlDataAc()
+{
+    return awdlRealtimeNow() ? EDCA_AC_VO : EDCA_AC_BE;
+}
 // Last data frame from the schedule peer: a peer that sent data in the last 100 ms is awake.
 static uint64_t awdlCoexSchedPeerRxUS;
 constexpr uint64_t kAwdlGateAwWindowUS = 4000, kAwdlGateAwakeUS = 100000;
@@ -7881,6 +7958,12 @@ static uint32_t awdlPeerGateHolds, awdlPeerGateForced, awdlPeerPauses;
 // (at most the away run, 450 ms), or dozing outside the start of its AW; past that limit it opens rather than starve.
 static bool peerGateClosed(AWDL::PeerSlot &p, uint64_t now)
 {
+    // #155 point 3: a realtime session's peer is never held by the schedule gate.
+    if (awdlRealtimeNow()) {
+        p.gateSinceUS = 0;
+        p.gateKind = 0;
+        return false;
+    }
     if (!awdlCoexGate || !peerScheduleCurrent(p)) {
         p.gateSinceUS = 0;
         p.gateKind = 0;
@@ -8251,6 +8334,13 @@ static void slotDiagPublish()
 static uint32_t mgmtQidFallbacks, mgmtQidFallbackFails;
 // Queue numbers belong to firmware; when it rejects one, retry with the number it returned.
 static constexpr bool mgmtQidFallback = true;
+// Last 64 AWDL peer data MPDUs, raw firmware sequencer words, so SN / NSSN /
+// BA_OLD_SN / BAID can be decoded offline. flags: 1 retry, 2 ampdu, 4 amsdu.
+struct AwdlRxSeqSample { uint32_t reorderData; uint16_t len; uint8_t tid; uint8_t flags; };
+static AwdlRxSeqSample awdlRxSamples[64];
+static volatile uint32_t awdlRxSampleIdx;
+static AWDL::RxSequenceTracker awdlRxStatsSeq;
+
 static void coexistencePublish()
 {
     auto *root = IORegistryEntry::getRegistryRoot();
@@ -9940,6 +10030,33 @@ static uint32_t awdlBaTxFrames, awdlBaTxNotifs, awdlBaTxSentAir, awdlBaTxAcked, 
 static uint16_t awdlBaTxSequence;
 static AWDL::BaTxBulkState awdlBaTxBulk;
 static uint32_t awdlBaTxBulkChanges, awdlBaTxBulkSkipped;
+// llw0's carrier. Upstream hands an llw0 frame to ic_bss, the associated AP: awdl0 rides on the router, so there
+// is no other station to send it from, and the companion camera stream crosses the air twice (once to the AP, once
+// to the iPhone) on the AP's channel. When a peer of the companion exists and its Block Ack is agreed, the frame
+// goes out on that peer's aggregation queue instead: device to device, on the AWDL link. -awdlllwap forces the AP
+// path back for a comparison.
+static int awdlLlwForceAp;
+// Off by default: the peer-carrier path is an experiment. The 0.8.0-cont issue's own llw0 improvement keeps
+// upstream's carrier and wins on QoS priority, cadence and the RX pool, so "-awdlllwpeer" turns this on only
+// for an A/B against that behaviour.
+static int awdlLlwPeerCarrier;
+static uint32_t awdlLlwPeerFrames, awdlLlwApFrames, awdlLlwCarrierFails;
+
+static AWDL::PeerSlot *
+awdlLlwCarrierPeer(const uint8_t *frame)
+{
+    if (awdlLlwForceAp || frame == nullptr)
+        return nullptr;
+    for (unsigned index = 0; index < AWDL::kMaxPeerSlots; ++index)
+    {
+        AWDL::PeerSlot &peer = awdlPeers[index];
+        if (!peer.added || peer.txQueue < 0 || peer.txState != kCoexBaTxAgreed)
+            continue;
+        if (AWDL::sameAddress(frame + 4, peer.addr))
+            return &peer;
+    }
+    return nullptr;
+}
 static uint8_t awdlBaTxToken;
 static uint64_t awdlBaTxLastAskUS;
 // After a round of unanswered asks the session rests and then asks again, instead of staying off for
@@ -10875,6 +10992,8 @@ bool executePlan(uint8_t *out)
         ++awdlSchedAdvertiseRefused;
         return false;
     }
+    // ch6 exclusion, advertisement path: nothing on 6 goes out as 6 unless the session is really ready.
+    awdlSchedCh6PlanReplaced += awdlExcludeCh6Plan(plan, 16, awdlCoexGeneration);
     // #122 (awdlSchedSub): the entries the follower runs on the listener's channel are advertised as it.
     if (!awdlSimMacChan)
         (void)AWDL::substitutePlan(plan, awdlSchedSubst, awdlCoexChannel);
@@ -10889,8 +11008,7 @@ bool executePlan(uint8_t *out)
                 break;
             }
     }
-    const bool ch6 = AWDL::ch6SessionAllowed(
-        awdlSchedCh6 && !awdlSchedCh6Off && awdlSchedCh6Added && awdlSchedCh6Gen == awdlCoexGeneration,
+    const bool ch6 = AWDL::ch6SessionAllowed(awdlCh6SessionReady(int(awdlCoexGeneration)),
         uint8_t(awdlSchedSpStation), kAwdlSchedCh6Channel);
     // A simulated excursion replaces home slots too. Do not tell the peer we remain home in those slots.
     // -awdlschedsecondsync: the second channel's entries (macOS's, or the simulated ones) are advertised as that
@@ -11416,6 +11534,10 @@ coexistenceTransmitTask(void *arg)
         const uint64_t timerNowUS = uptimeMicroseconds();
         const bool dataActive = awdlCoexData && awdlCoexLastDataUS && timerNowUS - awdlCoexLastDataUS < 1000000ULL;
         unsigned nextMS = dataActive ? 2 : (awdlCoexData ? 20 : unsigned(kAwdlCoexTxPeriodMS));
+        // #155 point 3: a live realtime session (llw0 camera) keeps this task on a 1 ms cadence, so the
+        // voice-queue frames leave as soon as macOS hands them over instead of waiting for the next tick.
+        if (awdlRealtimeNow())
+            nextMS = 1;
         if (awdlCoexBaPeerPauseEnabled && running && awdlCoexGeneration == sc->sc_generation &&
             (awdlPeer.pause.paused || (awdlPeer.bulk.active && coexistenceScheduleCurrent())))
             nextMS = 1;
@@ -11586,6 +11708,12 @@ static constexpr uint64_t kAwdlGateNoScheduleUS = 500000;
 static bool c_pumpGateClosed(bool aggregate, bool away, bool schedPeerOwnSlot)
 {
     bool gateClosed = false;
+    // #155 point 3: no schedule gate at all while the camera session is live, in either branch below.
+    if (awdlRealtimeNow()) {
+        awdlCoexGateSinceUS = 0;
+        awdlCoexGateKind = 0;
+        return false;
+    }
     // No schedule for this generation yet, and the gate used to be skipped altogether in that case:
     // measured right after a disconnect, the first frames of the fresh listener went out at an
     // arbitrary instant to a dozing peer, waited ~1.9 s for an ACK that never came and counted as
@@ -12046,10 +12174,26 @@ coexistenceDataPump(struct iwx_softc *sc, unsigned budget)
                       (unsigned long long)(mcNow / 1000), unsigned(mbuf_len(next)),
                       !timed ? "untimed" : inWindow ? "in AW start" : "outside AW start", unsigned(into), present ? 1 : 0);
         }
+        // llw0 frame for a companion peer with an agreed Block Ack: send it on that peer's queue, not on the AP's.
+        if (awdlLlwPeerCarrier)
+        {
+            if (auto *llwCarrier = awdlLlwCarrierPeer(nextBytes))
+            {
+                if (coexistencePeerSendAgg(sc, *llwCarrier, next))
+                {
+                    ++awdlLlwPeerFrames;
+                    continue;
+                }
+                ++awdlLlwCarrierFails;
+            }
+        }
+        ++awdlLlwApFrames;
         auto *node = ieee80211_ref_node(ic->ic_bss);
         awdlCoexSending = true;
         awdlCoexSendingData = true;
-        const int err = iwx_tx(sc, next, node, EDCA_AC_BE, awdlCoexQueue);
+        // #155 point 3 on the associated path: this is where llw0's frames go when awdl0 is on the router (ic_bss)
+        // and no peer carrier took them, and a live camera session takes them on EDCA_AC_VO instead of BE.
+        const int err = iwx_tx(sc, next, node, awdlDataAc(), awdlCoexQueue);
         awdlCoexSendingData = false;
         awdlCoexSending = false;
         if (err) {
@@ -13171,7 +13315,7 @@ coexistencePeerSendAgg(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, mbuf_t ne
     mbuf_pkthdr_setlen(qos, qosLength);
     auto *node = ieee80211_ref_node(ic->ic_bss);
     awdlCoexBaSendingAgg = true;
-    const int err = iwx_tx(sc, qos, node, EDCA_AC_BE, awdlPeer.txQueue);
+    const int err = iwx_tx(sc, qos, node, awdlDataAc(), awdlPeer.txQueue);
     awdlCoexBaSendingAgg = false;
     if (err) {
         ieee80211_release_node(ic, node);
@@ -13281,7 +13425,7 @@ coexistenceAmsduTry(struct iwx_softc *sc, AWDL::PeerSlot &awdlPeer, mbuf_t first
             auto *node = ieee80211_ref_node(ic->ic_bss);
             const AwdlSendingPeer sending(awdlPeer);
             awdlCoexBaSendingAgg = true;
-            const int err = iwx_tx(sc, amsdu, node, EDCA_AC_BE, awdlPeer.txQueue);
+            const int err = iwx_tx(sc, amsdu, node, awdlDataAc(), awdlPeer.txQueue);
             awdlCoexBaSendingAgg = false;
             amsdu = nullptr;
             if (err == 0) {
@@ -13344,7 +13488,9 @@ coexistencePeerSendSingle(struct iwx_softc *sc, mbuf_t next)
     auto *node = ieee80211_ref_node(ic->ic_bss);
     awdlCoexSending = true;
     awdlCoexSendingData = true;
-    const int err = iwx_tx(sc, next, node, EDCA_AC_BE, awdlCoexQueue);
+    // #155 point 3 on the associated path: this is where llw0's frames go when awdl0 is on the
+        // router (ic_bss), and a live camera session takes them on EDCA_AC_VO instead of BE.
+        const int err = iwx_tx(sc, next, node, awdlDataAc(), awdlCoexQueue);
     awdlCoexSendingData = false;
     awdlCoexSending = false;
     if (err) {
@@ -13881,7 +14027,10 @@ static void b_publishTaskStatus(ItlIwx *self, unsigned monitorSubmitted)
             {"AWDL_BaMacFellBack", awdlBaMacFellBack},
             {"AWDL_BaNoPromisc", awdlBaNoPromisc ? 1U : 0U},
             {"AWDL_BaFilterOff", awdlBaFilterOff ? 1U : 0U},
-            {"AWDL_BaFilterChanges", awdlBaFilterChanges}
+            {"AWDL_BaFilterChanges", awdlBaFilterChanges},
+                {"AWDL_LlwCarrierPeer", awdlLlwPeerFrames},
+                {"AWDL_LlwCarrierAp", awdlLlwApFrames},
+                {"AWDL_LlwCarrierFails", awdlLlwCarrierFails}
             };
             publishCoexU32(root, props54, nitems(props54));
             if (awdlBaTx) {
@@ -15730,9 +15879,33 @@ iwx_rx_mpdu_mq(struct iwx_softc *sc, mbuf_t m, void *pktdata,
                 awdlRxSequences.noteAmpdu(framePhy & IWX_RX_MPDU_PHY_AMPDU_TOGGLE);
         }
     }
+    bool awdlStatsPeer = false;
+    if (mbuf_len(m) >= 24 && AWDL::knownAddress(awdlOwnAddress)) {
+        const uint8_t *f = mtod(m, const uint8_t *);
+        if ((f[0] & 0x0c) == 8 && !(f[0] & 0x40) && AWDL::sameAddress(f + 4, awdlOwnAddress)) {
+            const bool qos = (f[0] & 0x80) && mbuf_len(m) >= 26;
+            if (!qos)
+                ++awdlRxStatsSeq.counts.noQos;
+            awdlRxStatsSeq.note(qos ? f[24] & 7U : 0U, uint16_t((f[22] | f[23] << 8) >> 4), f[1] & 0x08, mbuf_pkthdr_len(m));
+            const uint16_t framePhy2 = le16toh(desc->phy_info);
+            if (framePhy2 & IWX_RX_MPDU_PHY_AMPDU)
+                awdlRxStatsSeq.noteAmpdu(framePhy2 & IWX_RX_MPDU_PHY_AMPDU_TOGGLE);
+            const uint32_t smpIdx = __sync_fetch_and_add(&awdlRxSampleIdx, 1);
+            AwdlRxSeqSample &smp = awdlRxSamples[smpIdx & 63U];
+            smp.reorderData = le32toh(desc->reorder_data);
+            smp.len = mbuf_pkthdr_len(m);
+            smp.tid = qos ? (f[24] & 7U) : 0xff;
+            smp.flags = (f[1] & 0x08 ? 1U : 0U) |
+                (framePhy2 & IWX_RX_MPDU_PHY_AMPDU ? 2U : 0U) |
+                (desc->mac_flags2 & IWX_RX_MPDU_MFLG2_AMSDU ? 4U : 0U);
+            awdlStatsPeer = true;
+        }
+    }
     if (iwx_detect_duplicate(sc, m, desc, &rxi)) {
         if (awdlPeerData)
             ++awdlRxSequences.counts.duplicatesDropped;
+        if (awdlStatsPeer)
+            ++awdlRxStatsSeq.counts.duplicatesDropped;
         mbuf_freem(m);
         return;
     }
@@ -21097,12 +21270,20 @@ iwx_rs_init(struct iwx_softc *sc, struct iwx_node *in, bool update)
             cfg_cmd.sgi_ch_width_supp = 0;
         } else {
             cfg_cmd.sgi_ch_width_supp = (1 << IWX_TLC_MNG_CH_WIDTH_20MHZ);
-            if (awdlBaTx80Active && kAwdlBaTlcUseHe && awdlBaTlcPeerHe)
+            // #154: the SGI/width bitmap is not HE-only. Linux's rs_fw_sgi_cw_support() returns 0 for an HE
+            // peer because HE carries its GI per frame, but a VHT80 peer needs this bit or it stays at 20 MHz
+            // SGI and VHT80 MCS8 sits at 702 where the same peer reports 780/866.7.
+            if (awdlBaTx80Active)
                 cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_80MHZ);
         }
         goto send;
     }
     cfg_cmd.sta_id = IWX_STATION_ID;
+    // #154, associated path: a VHT baseline MPDU length is what makes the firmware turn on A-MSDU per TID
+    // for this station (the same field the AWDL peer station already carries, and the v3 command's own
+    // `amsdu` bit is derived from it). Without it the router link packs one MSDU per MPDU at 1415 bytes.
+    if (awdlInfraAmsdu && awdlAmsduTx)
+        cfg_cmd.max_mpdu_len = htole16(kAwdlAmsduTxMaxMpdu);
     cfg_cmd.max_ch_width = update ? iwx_rs_fw_bw_from_sta_bw(ni->ni_chw) : IWX_RATE_MCS_CHAN_WIDTH_20;
     cfg_cmd.chains = iwx_rs_fw_set_active_chains(iwx_fw_valid_tx_ant(sc));
     cfg_cmd.flags = iwx_rs_fw_get_config_flags(sc);
@@ -22468,11 +22649,22 @@ static void scheduleSessionProtectionPublish()
         if (awdlSchedCh6) {
             char ch6[160];
             snprintf(ch6, sizeof(ch6), "ch6 %s adds %u err 0x%x; sessions %u; awdl frames on 6 %u; other frames on 6 dropped %u"
-                     "; %s, quiet slots %u",
+                     "; %s, quiet slots %u; 6 replaced %u",
                      awdlSchedCh6Off ? "stopped" : awdlSchedCh6Added ? "bound" : "waiting", awdlSchedCh6Adds,
                      awdlSchedCh6Err, awdlSchedCh6Sessions, awdlSchedCh6Frames, awdlSchedCh6Dropped,
-                     awdlSchedCh6Quiet ? "not advertised" : "advertised", awdlSchedCh6QuietSlots);
+                     awdlSchedCh6Quiet ? "not advertised" : "advertised", awdlSchedCh6QuietSlots,
+                     awdlSchedCh6PlanReplaced);
             ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedCh6", ch6));
+            {
+                const uint64_t now = uptimeMicroseconds();
+                char rs[120];
+                snprintf(rs, sizeof(rs), "llw socket %s; lease %s; hold %llu ms left; suppress ch6 %d",
+                         AWDL::realtimeSessionUp() ? "up" : "closed",
+                         awdlRealtimeNow() ? "live" : "lapsed",
+                         (unsigned long long)(AWDL::realtimeHoldRemainingUS(now) / 1000),
+                         awdlRealtimeSuppressCh6() ? 1 : 0);
+                ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RtState", rs));
+            }
             if (awdlSchedCh6Peer) {
                 char cp[400] = {};
                 size_t u = 0;
@@ -22615,6 +22807,21 @@ static void scheduleSessionProtectionPublish()
                  awdlSchedPlanLast[8], awdlSchedPlanLast[9], awdlSchedPlanLast[10], awdlSchedPlanLast[11],
                  awdlSchedPlanLast[12], awdlSchedPlanLast[13], awdlSchedPlanLast[14], awdlSchedPlanLast[15]);
         ITL_DIAG(IORegistryEntry::getRegistryRoot()->setProperty("AWDL_SchedPlan", plan));
+        {   // AWDL peer MPDU sequencer input: raw firmware words + counts, for SN/NSSN shape.
+            IORegistryEntry *rsRoot = IORegistryEntry::getRegistryRoot();
+            ITL_DIAG(rsRoot->setProperty("AWDL_RxStatsFlag", (unsigned long long)(awdlRxStats ? 1U : 0U), 32));
+            ITL_DIAG(rsRoot->setProperty("AWDL_RxStatsGate", (unsigned long long)awdlRxStatsGate, 32));
+            ITL_DIAG(rsRoot->setProperty("AWDL_RxSeqSampleIdx", (unsigned long long)awdlRxSampleIdx, 32));
+            const auto &rxStats = awdlRxStatsSeq.counts;
+            if (auto *rxData = OSData::withBytes(&rxStats, sizeof(rxStats))) {
+                ITL_DIAG(rsRoot->setProperty("AWDL_RxSeqStats", rxData));
+                rxData->release();
+            }
+            if (auto *smpData = OSData::withBytes(awdlRxSamples, sizeof(awdlRxSamples))) {
+                ITL_DIAG(rsRoot->setProperty("AWDL_RxSeqSamples", smpData));
+                smpData->release();
+            }
+        }
         {
             // #45: macOS's 5 GHz AirDrop channels now, and the last plan that named a second one.
             const AWDL::PlanMix &m = awdlPlanMix;
@@ -23602,6 +23809,8 @@ scheduleFollowPlan(struct iwx_softc *sc, uint64_t nowUS)
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
         const bool usable = before && !(before & 1) && before == awdlPlanVersion;
         decisionPlan = usable ? before : 0;
+        if (usable)   // ch6 exclusion, follow path: the follower never goes where the advertisement doesn't.
+            awdlSchedCh6PlanReplaced += awdlExcludeCh6Plan(plan, 16, int(sc->sc_generation));
         if (before && !usable)
             ++awdlSchedPlanTorn;
         if (usable && before != awdlSchedPlanVersionSeen) {
@@ -23687,8 +23896,7 @@ scheduleFollowPlan(struct iwx_softc *sc, uint64_t nowUS)
         uint8_t ch6Plan[16];
         memcpy(ch6Plan, plan, sizeof(ch6Plan));
         unsigned ch6PeerAdded = 0;
-        const bool ch6Allowed = AWDL::ch6SessionAllowed(
-            awdlSchedCh6 && awdlSchedCh6Added && awdlSchedCh6Gen == sc->sc_generation,
+        const bool ch6Allowed = AWDL::ch6SessionAllowed(awdlCh6SessionReady(int(sc->sc_generation)),
             uint8_t(awdlSchedSpStation), kAwdlSchedCh6Channel);
         if (awdlSchedCh6Peer && usable && ch6Allowed && awdlCoexPeer5GUS && nowUS - awdlCoexPeer5GUS < kAwdlSchedCh6PeerFreshUS) {
             for (unsigned n = 0; n < 16; ++n)
@@ -29428,6 +29636,8 @@ d1_attachAwdlBootArgs(struct iwx_softc *sc, struct ieee80211com *ic)
         awdlCoexTx = awdlCoexRx && featureEnabled("-awdlcoextx");
         awdlCoexMulti = awdlCoexTx && featureEnabled("-awdlcoexmulti");
         awdlCoexData = awdlCoexTx && featureEnabled("-awdlcoexdata");
+        awdlRxStats = true;   // diagnostics build: always on, counters only
+        awdlRxStatsGate = (buildAllowed() ? 1U : 0U) | (awdlCoexRx ? 2U : 0U) | (awdlCoexData ? 4U : 0U);
         awdlCoexBaTxEnabled = awdlCoexData && featureEnabled("-awdlcoexbatx");
         // On by default since 0.6.0 (PR #47; A/B on 149/149 and 44/44 by three testers). The old opt-in
         // flag -awdlcoexsamechprobe is still accepted and changes nothing; -awdlnosamechprobe turns it off.
@@ -29470,6 +29680,11 @@ d1_attachAwdlBootArgs(struct iwx_softc *sc, struct ieee80211com *ic)
         awdlFrameDump = itlResFlag("-awdlframedump", 0);
         awdlMcastAw = itlResFlag("-awdlmcastaw", kItlResWork);
         awdlMcastRepeat = awdlMcastAw && itlResFlag("-awdlmcastrepeat", kItlResWork);
+        // -awdlllwap: llw0 frames keep upstream's AP carrier instead of the companion peer's queue.
+        awdlLlwForceAp = PE_parse_boot_argn("-awdlllwap", &dummy, sizeof(dummy));
+        // -awdlllwpeer: A/B switch for the peer-carrier experiment. Off unless asked for: the issue's own
+        // llw0 fixes keep the AP carrier and gain their speed from QoS TID 7, the 1 ms cadence and the pool.
+        awdlLlwPeerCarrier = PE_parse_boot_argn("-awdlllwpeer", &dummy, sizeof(dummy));
         awdlCoexAssumeZero = !PE_parse_boot_argn("-awdlcoexcalwait", &dummy, sizeof(dummy));
         awdlCoexPeerSchedule.assumeZero = awdlCoexAssumeZero;
         for (unsigned i = 0; i < AWDL::kMaxPeerSlots; ++i)
@@ -29505,6 +29720,8 @@ d1_attachAwdlBootArgs(struct iwx_softc *sc, struct ieee80211com *ic)
             PE_parse_boot_argn("-awdlamsdutxoff", &dummy, sizeof(dummy));
         awdlAmsduRx = !amsduRxDisabled;
         awdlAmsduTx = !amsduTxDisabled;
+        // The associated (router) station keeps #154's A-MSDU unless the test token asks it off.
+        awdlInfraAmsdu = !PE_parse_boot_argn("-awdlinfraamsduoff", &dummy, sizeof(dummy));
         // Part of awdlsched=1 (#26, #101: the user can't tell when the router's width or channel puts the
         // listener in an overlap). -awdlschedoldoverlap keeps the old 20 MHz / skip rules, for comparison.
         {
@@ -29702,6 +29919,9 @@ d1_attachAwdlBootArgs(struct iwx_softc *sc, struct ieee80211com *ic)
             if (PE_parse_boot_argn("awdlcc", requestedCountry, sizeof(requestedCountry)) &&
                 AWDL::validCountry(requestedCountry))
                 memcpy(awdlCountry, requestedCountry, sizeof(awdlCountry));
+            int requestedRtGate = 1;
+            if (PE_parse_boot_argn("itlawdlrtgate", &requestedRtGate, sizeof(requestedRtGate)))
+                awdlRtLeaseGate = requestedRtGate != 0;
             awdlSyncProbe = PE_parse_boot_argn("-awdlsyncprobe", &dummy, sizeof(dummy));
             awdlSyncTrain = awdlSyncProbe && PE_parse_boot_argn("-awdlsynctrain", &dummy, sizeof(dummy));
             awdlFastProbe = awdlSyncTrain && PE_parse_boot_argn("-awdlfastprobe", &dummy, sizeof(dummy));

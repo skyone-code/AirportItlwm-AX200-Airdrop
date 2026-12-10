@@ -11,7 +11,10 @@ constexpr size_t kAmsduSubHeader = 14;
 constexpr size_t kAmsduQosHeader = 26;
 constexpr size_t kAmsduFcs = 4;
 constexpr size_t kAmsduBaselineMpdu = 3895;
-constexpr unsigned kAmsduMaxSubframes = 2;
+// #154: Apple's own aggregator packs three sub-frames; two left a third of the payload on the
+// wire as separate MPDUs at 1415 bytes. Every user of this constant sizes its arrays and loops from
+// it, so the packing path, the validator and the RX side all move together.
+constexpr unsigned kAmsduMaxSubframes = 3;
 
 inline size_t amsduPad(size_t subframeLength)
 {

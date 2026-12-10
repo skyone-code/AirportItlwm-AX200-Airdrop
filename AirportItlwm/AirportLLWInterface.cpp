@@ -18,6 +18,7 @@ extern "C" void itlAwdlOpenUmiResendWindow(void);
 #include "AirportAWDLInterface.hpp"
 #include <Airport/IOSkywalkPacketView.h>
 #include "AirportItlwmDiag.h"
+#include <AWDL/AWDLRealtime.hpp>
 
 OSDefineMetaClassAndStructors(ItlLLWInterface, IO80211InfraProtocol)
 
@@ -326,6 +327,10 @@ void *ItlLLWInterface::resolveProbePeer(void *peerManager)
 void ItlLLWInterface::applyRealtime(bool enable)
 {
     realtimeRequested = enable;
+    // #155 point 3: the lease is ours to end when the session ends; a still-open lease would keep the
+    // gate, ch6 and VO lifted for five more seconds after the camera stops.
+    if (!enable)
+        AWDL::clearRealtimeLease();
     // "Already applied" is not always a no-op: a new session changes the served peer, and the
     // registration has to be redone for it. The equality check therefore sits below the target
     // comparison, so a still-open llw0 can retarget instead of returning early here.
@@ -815,15 +820,17 @@ IOReturn ItlLLWInterface::bringUp(IO80211Controller *owner, IOWorkLoop *loop, AW
     stage("allocating");
     // A packet pool, as awdl0 uses on Tahoe (a quantum pool is refused for a network interface).
     const IOSkywalkPacketBufferPool::PoolOptions txOptions = {1024, 1024, 2048, 1, 4096, 0, 0};
-    const IOSkywalkPacketBufferPool::PoolOptions rxOptions = {512, 512, 2048, 1, 4096, 0, 0};
+    // #155 point 4: 1920x1440 HEVC IDR bursts overflowed a 512-packet pool with 64 descriptors and showed
+    // up as ItlwmLLWRxFailed; a 1024-packet pool and 128 descriptors absorb the burst.
+    const IOSkywalkPacketBufferPool::PoolOptions rxOptions = {1024, 1024, 2048, 1, 4096, 0, 0};
     txPool = IOSkywalkPacketBufferPool::withName("itlwm-llw-tx", this, 1, &txOptions);
     rxPool = IOSkywalkPacketBufferPool::withName("itlwm-llw-rx", this, 1, &rxOptions);
     if (!txPool || !rxPool)
         return fail("pool-failed", kIOReturnNoMemory);
     packetQueues[0] = itlMakeTxSubmission(txPool, 64, 0, this, transmitAction, nullptr, 0);
     packetQueues[1] = itlMakeTxCompletion(txPool, 64, 0, this, nullptr, nullptr, 0);
-    packetQueues[2] = itlMakeRxSubmission(rxPool, 64, 1, 0, this, receiveSupplyAction, nullptr, 0);
-    packetQueues[3] = itlMakeRxCompletion(rxPool, 64, 0, this, nullptr, nullptr, 0);
+    packetQueues[2] = itlMakeRxSubmission(rxPool, 128, 1, 0, this, receiveSupplyAction, nullptr, 0);
+    packetQueues[3] = itlMakeRxCompletion(rxPool, 128, 0, this, nullptr, nullptr, 0);
     for (auto queue : packetQueues)
         if (!queue)
             return fail("queue-failed", kIOReturnNoMemory);
@@ -990,9 +997,16 @@ SInt32 ItlLLWInterface::setInterfaceEnable(bool enable)
         setLinkState(kIO80211NetworkLinkUp, 1, false, 0, 0);
         ITL_DIAG_ONLY(llwLogSideCarState("post-linkstate", pm, controller));
         applyRealtime(true);
+        // The socket is what ch6 is excluded on: it stays up across the stalls where no frame arrives.
+        AWDL::setRealtimeSession(uptimeMicroseconds());
         ITL_DIAG_ONLY(llwLogSideCarState("post-apply", pm, controller));
     } else {
         ++disableCalls;
+        // A socket that had been carrying frames keeps ch6 out for a grace period after it closes, so the
+        // peer's re-connect lands on 149 instead of a channel the listener has already left.
+        if (rxDelivered || txForwarded)
+            AWDL::holdRealtime(uptimeMicroseconds());
+        AWDL::clearRealtimeSession();
         applyRealtime(false);
     }
     publish(true);
@@ -1051,6 +1065,8 @@ void ItlLLWInterface::publish(bool force)
     ITL_DIAG(setProperty("ItlwmLLWRxWanted", rxWanted, 32));
     ITL_DIAG(setProperty("ItlwmLLWRxDelivered", rxDelivered, 32));
     ITL_DIAG(setProperty("ItlwmLLWRxFailed", rxFailed, 32));
+    ITL_DIAG(setProperty("ItlwmLLWRxAllocFail", rxAllocFail, 32));
+    ITL_DIAG(setProperty("ItlwmLLWRxEnqueueFail", rxEnqueueFail, 32));
     ITL_DIAG(setProperty("ItlwmLLWAWDLRxParseBad", awdlRxParseBad, 32));
     ITL_DIAG(setProperty("ItlwmLLWAWDLRxNotOurs", awdlRxNotOurs, 32));
     ITL_DIAG(setProperty("ItlwmLLWAWDLRxSelf", awdlRxSelf, 32));
@@ -1075,6 +1091,8 @@ void ItlLLWInterface::publish(bool force)
 UInt32 ItlLLWInterface::transmit(IOSkywalkPacket *const *packets, UInt32 count)
 {
     ITL_DIAG_ONLY(llwTrace("transmit", parent ? itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent)) : nullptr, controller));
+    // #155 point 3: every llw0 frame refreshes the rolling realtime lease.
+    AWDL::touchRealtime(llwNowUs());
     // One-shot promotion, executed here on purpose: this is the thread that already hands frames
     // to awdl0 for sending, so native's own send inside addPeerToRealTimeGroup runs in the same
     // context it expects. The receive path and thread_call both panicked.
@@ -1125,7 +1143,7 @@ UInt32 ItlLLWInterface::transmit(IOSkywalkPacket *const *packets, UInt32 count)
                 ++txDropped;
             }
         }
-        // Count must stay below the completion queue's capacity (64).
+        // Count must stay below the completion queue's capacity (128, #155 point 2).
         const IOReturn result = itlTxComplete(packetQueues[1], reinterpret_cast<void *const *>(packets + taken), batch, 0);
         if (result != kIOReturnSuccess) {
             ++txCompleteFailed;
@@ -1322,8 +1340,9 @@ bool ItlLLWInterface::deliverNow(const AWDL::DataFrameView &view)
         return false;
     auto *pool = reinterpret_cast<SkyPoolView *>(rxPool);
     SkyPacketView *packet = nullptr;
-    bool delivered = false;
+    bool delivered = false, allocated = false;
     if (pool->allocatePacket(1, &packet, 1) == kIOReturnSuccess && packet) {
+        allocated = true;
         const size_t wanted = 14 + view.ip.length;
         if (packet->prepareWithQueue(packetQueues[2], 0, 0) == kIOReturnSuccess && packet->getPacketBufferCount() == 1 &&
             packet->setDataLength(unsigned(wanted)) == kIOReturnSuccess && packet->getDataLength() == wanted) {
@@ -1343,7 +1362,17 @@ bool ItlLLWInterface::deliverNow(const AWDL::DataFrameView &view)
             pool->deallocatePacket(packet);
         }
     }
-    ++(delivered ? rxDelivered : rxFailed);
+    if (delivered) {
+        // #155 point 5: every delivered llw0 packet refreshes the rolling realtime lease. The camera's
+        // download-only stretches then keep the send gate and the ch6 excursion out of the schedule.
+        AWDL::touchRealtime(uptimeMicroseconds());
+        ++rxDelivered;
+    } else {
+        // #155 point 4: pool exhaustion and Skywalk enqueue pressure are told apart, so a burst that
+        // outran the pool is not mistaken for a downstream stall.
+        ++rxFailed;
+        ++(allocated ? rxEnqueueFail : rxAllocFail);
+    }
     publish(false);
     return delivered;
 }

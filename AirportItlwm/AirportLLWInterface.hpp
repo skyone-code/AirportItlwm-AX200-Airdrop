@@ -169,7 +169,8 @@ private:
     unsigned enableCalls = 0, disableCalls = 0;
     unsigned txCallbacks = 0, txOffered = 0, txForwarded = 0, txDropped = 0, txCompleteFailed = 0;
     unsigned txClass[4] = {}, rxClass[4] = {};
-    unsigned rxWanted = 0, rxDelivered = 0, rxFailed = 0, rxSupplyCallbacks = 0;
+    unsigned rxWanted = 0, rxDelivered = 0, rxFailed = 0, rxAllocFail = 0, rxEnqueueFail = 0,
+             rxSupplyCallbacks = 0;
     unsigned lastPublished = 0;
     uint32_t mtu = 1500;
     ifnet_t bsdInterface = nullptr;   // llw0's own ifnet; getBSDInterface() can resolve to awdl0

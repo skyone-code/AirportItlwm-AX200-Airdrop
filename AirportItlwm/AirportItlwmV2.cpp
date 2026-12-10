@@ -10,6 +10,7 @@
 #include "AirportItlwmV2.hpp"
 #include <AWDL/AWDLElection.hpp>
 #include <AWDL/AWDLPeerSlot.hpp>
+#include <AWDL/AWDLRealtime.hpp>
 #if defined(ITL_AWDL_LLW)
 #include "AirportLLWInterface.hpp"
 #include "AirportItlwmDiag.h"
@@ -951,6 +952,7 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
         }
         if (data->active && addrLive)
         {
+            AWDL::touchRealtime(uptimeMicroseconds());
             memcpy(awdlRtPeerAddr, data->addr, sizeof(awdlRtPeerAddr));
             awdlRtPeerValid = true;
         }
@@ -1125,6 +1127,14 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
     }
     else
     {
+        // Teardown is the one moment the ensemble word may be moved (2026-12-08 §18): once the start
+        // ack has gone out the word belongs to native's Done bookkeeping, and writing it while the
+        // group is live makes the manager drop the peer 2 s later (39f31c1d). Native's stop path
+        // then refuses to move 2 to WAIT and the stop dies with "Stop Failure, umi: c000000", leaving
+        // the peer in the RTG. Putting the word back to the idle value right before the stop is
+        // forwarded is what 821e5417 did: two entries and exits in one boot, no Stop Failure either
+        // time. The 12-08 measurement also showed native had already fallen back to 0 by teardown
+        // (AWDL_RTGStateBeforeClear = 0), so this write is normally a no-op.
         itlClearEnsembleStateOnTeardown(peerManager);
         // A reopen is not a reboot: this boot may build the group several times, and each start
         // needs its own answer. The latch is therefore per-registration, not per-boot — reset it
@@ -1137,6 +1147,24 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
         __atomic_store_n(&umiAckPendingValid, false, __ATOMIC_SEQ_CST);
         itlAwdlResetUmiAckLatch();
         itlLLWSetRealTimeGroupState(peerManager, false);
+        // The 250 ms teardown answer (issue155i) is off by default. §18's path needs no extra
+        // answer: the word is at 0 before the stop is forwarded, and a late post is exactly the
+        // stray answer that was withdrawn on 12-08. -itlawdlstopack=1 arms it for A/B.
+        if (stopAckEnabled && (data->addr[0] | data->addr[1] | data->addr[2] | data->addr[3] |
+                               data->addr[4] | data->addr[5]))
+        {
+            IOLockLock(configurationLock);
+            memcpy(umiStopAckPeer, data->addr, sizeof(umiStopAckPeer));
+            umiStopAckAtUS = uptimeMicroseconds() + 250000ULL;
+            IOLockUnlock(configurationLock);
+            ITL_DIAG(setProperty("AWDLStopAckArmed", static_cast<uint32_t>(1), 32));
+            if (stopAckTimer != nullptr)
+            {
+                ++stopAckTimerArms;
+                stopAckTimer->setTimeoutUS(250000);
+                ITL_DIAG(setProperty("AWDLStopAckTimerArms", stopAckTimerArms, 32));
+            }
+        }
     }
     const int result = kIOReturnSuccess;
     // Open the re-offer window so the cached UMI is sent again once the group is on the air.
@@ -1222,6 +1250,7 @@ AWDLInterface::setAWDL_RTG_PEER_STATS_CONFIG(apple80211_rtg_peer_stats_cfg *data
     ITL_DIAG(setProperty("AWDL_RTGStatsConfigRequests", rtgStatsConfigRequests, 32));
     return kIOReturnSuccess;
 }
+
 
 // -awdlpeercache: IO80211 asks the driver to keep an AWDL peer in its "firmware
 // peer cache" via APPLE80211_IOC_PEER_CACHE_CONTROL (IO80211P2PDataPathManager::
@@ -1869,6 +1898,121 @@ void AWDLInterface::postPendingUnicastMIAck()
 // it only hides whether the peer actually answered. The real source is the peer's first data-path
 // frame (see ItlLLWInterface::wants). Enable with -itlawdlumisynthon to force a report once most
 // of the 700 ms window is gone with no answer.
+// Native teardown: sendRealTimeUMI -> setEnsembleUMIStatus(WAIT) -> waitForPeerManagerEvent(9, 3000 ms).
+// The event is signalled by processUnicastAfStatus (status 2, 0xffffff80021ec227), which a stop never
+// triggers on its own. One report per teardown, posted after the wait is running.
+void AWDLInterface::onStopAckTimer()
+{
+    ++stopAckTimerFires;
+    ITL_DIAG(setProperty("AWDLStopAckTimerFires", stopAckTimerFires, 32));
+    maybePostStopUmiAck();
+}
+
+// Steering keep-alive (issue155j). addPeerToRealTimeGroup arms a one-shot hysteresis latch at
+// [peerManager+0x103b8] and writes the steering clock [pm+0x10298]; monitorAWDLState refreshes the
+// clock and re-enables steering once, then clears the latch (0x21f2c0f). Nothing re-arms it unless
+// the peer is added again, so five seconds later monitorAWDLStats sees now-[0x10298] >= 5001 ms
+// every second and calls enableSteering(false) + "Disable Steering on Timeout" (0x21d2b8c). Apple's
+// flow re-arms it indirectly, because each peer AF status runs addPeerToRealTimeGroup again; we
+// cannot re-enter that path from inside the registration notify (documented above), so this source
+// re-arms the latch once a second instead — native's own monitor then does the refresh and the
+// enable, and the field is never held by us. -itlawdlsteerkip=0 turns it off.
+// The published clock age is the check that matters: it must stay near 1000 ms. If it keeps
+// growing while the latch reads 1, the state monitor skipped the refresh (its [pm+0xfe98] gate),
+// and the timeout would only be muted, not fixed.
+void AWDLInterface::onSteerTimer()
+{
+    if (steerTimer == nullptr)
+        return;
+    const uint64_t nowUS = uptimeMicroseconds();
+    if (!itlAwdlRtgActive(nowUS) || !steerKeepAliveEnabled)
+    {
+        ++steerLatchIdle;
+        ITL_DIAG(setProperty("AWDLSteerLatchIdle", steerLatchIdle, 32));
+        steerTimer->setTimeoutUS(1000000);
+        return;
+    }
+    void *peerManager = itlSkywalkGetPeerManager(static_cast<IO80211SkywalkInterface *>(this));
+    if (peerManager != nullptr)
+    {
+        uint8_t *base =
+            *reinterpret_cast<uint8_t **>(reinterpret_cast<uint8_t *>(peerManager) + 0x20);
+        if (base != nullptr)
+        {
+            volatile uint8_t *latch = reinterpret_cast<volatile uint8_t *>(base + 0x103b8);
+            const uint8_t latchBefore = *latch;
+            if ((latchBefore & 1u) == 0)
+            {
+                *latch = static_cast<uint8_t>(latchBefore | 1u);
+                ++steerLatchArms;
+            }
+            const uint64_t clockAt = *reinterpret_cast<volatile uint64_t *>(base + 0x10298);
+            const uint64_t ageMS = (clockAt != 0 && nowUS > clockAt) ? (nowUS - clockAt) / 1000ULL : 0;
+            ITL_DIAG(setProperty("AWDLSteerLatchArms", steerLatchArms, 32));
+            ITL_DIAG(setProperty("AWDLSteerLatchNow", static_cast<uint32_t>(*latch & 1u), 32));
+            ITL_DIAG(setProperty("AWDLSteerClockAgeMs",
+                                 static_cast<uint32_t>(ageMS > 0xffffffffULL ? 0xffffffffULL : ageMS), 32));
+        }
+    }
+    steerTimer->setTimeoutUS(1000000);
+}
+
+static void itlAwdlSteerFire(OSObject *owner, IOTimerEventSource *sender)
+{
+    auto *iface = OSDynamicCast(AWDLInterface, owner);
+    if (iface == nullptr)
+        return;
+    iface->onSteerTimer();
+}
+
+static void itlAwdlStopAckFire(OSObject *owner, IOTimerEventSource *sender)
+{
+    auto *iface = OSDynamicCast(AWDLInterface, owner);
+    if (iface == nullptr)
+        return;
+    iface->onStopAckTimer();
+}
+
+void AWDLInterface::maybePostStopUmiAck()
+{
+    if (!configurationLock)
+        return;
+    uint64_t atUS = 0;
+    uint8_t peer[6] = {};
+    {
+        IOLockLock(configurationLock);
+        atUS = umiStopAckAtUS;
+        memcpy(peer, umiStopAckPeer, sizeof(peer));
+        IOLockUnlock(configurationLock);
+    }
+    if (!atUS)
+        return;
+    const uint64_t nowUS = uptimeMicroseconds();
+    if (nowUS < atUS)
+        return;
+    {
+        IOLockLock(configurationLock);
+        umiStopAckAtUS = 0;
+        IOLockUnlock(configurationLock);
+    }
+    // A window older than 2 s belongs to a teardown that already gave up; do not answer a dead wait.
+    if (nowUS > atUS + 2000000ULL)
+    {
+        ITL_DIAG(setProperty("AWDLStopAckStale", static_cast<uint32_t>(1), 32));
+        return;
+    }
+    constexpr unsigned kUnicastAfStatusEvent = 69;
+    uint8_t status[7] = {};
+    memcpy(status, peer, sizeof(status) - 1);
+    reportDataPathEvents(kUnicastAfStatusEvent, status, sizeof(status), false);
+    {
+        IOLockLock(configurationLock);
+        ++umiStopAckPosts;
+        IOLockUnlock(configurationLock);
+        ITL_DIAG(setProperty("AWDLAfStopAckPosts", umiStopAckPosts, 32));
+    }
+}
+
 void AWDLInterface::maybePostSyntheticUmiAck()
 {
     static int synthEnabled = -1;
@@ -2689,14 +2833,17 @@ UInt32 AWDLInterface::acceptTransmit(IOSkywalkPacket *const *packets, UInt32 cou
 
 bool AWDLInterface::queueCompanionTransmit(const uint8_t *ethernet, size_t length)
 {
-    if (!dataTransmitEnabled || !transmitFrames || !ethernet || length < 14 ||
-        length > sizeof(transmitFrames->bytes) || transmitQueued >= transmitFrameCount)
+    if (!dataTransmitEnabled || !ethernet || length < 14 || length > llwFrameBytes)
         return false;
-    auto &frame = transmitFrames[(transmitHead + transmitQueued) % transmitFrameCount];
+    if (llwQueued >= llwFrameCapacity) {
+        ++llwDropped;
+        return false;
+    }
+    auto &frame = llwFrames[(llwHead + llwQueued) % llwFrameCapacity];
     memcpy(frame.bytes, ethernet, length);
     frame.length = uint16_t(length);
-    frame.llw = true;
-    ++transmitQueued;
+    AWDL::touchRealtime(uptimeMicroseconds());
+    ++llwQueued;
     return true;
 }
 
@@ -2738,24 +2885,22 @@ bool AWDLInterface::popTransmit(uint8_t *output, size_t available, size_t *writt
         }
         ++actionDropped;
     }
-    // llw0 frames bypass peer holds: they are plain RFC 1042 and belong to no AWDL peer list.
-    while (transmitQueued)
+    // #155 point 2: llw0's own FIFO drains ahead of awdl0's bulk ring, and it bypasses every peer hold:
+    // its frames are QoS TID 7 RFC 1042 and belong to no AWDL peer list.
+    while (llwQueued)
     {
-        const auto &head = transmitFrames[transmitHead];
-        if (!head.llw)
-            break;
+        const auto &head = llwFrames[llwHead];
         const auto result = AWDL::buildDataFrameFromEthernet(head.bytes, head.length,
                                                             localFrameAddress, transmitSequence,
                                                             output, available, written, true);
-        transmitHead = (transmitHead + 1) % transmitFrameCount;
-        --transmitQueued;
-        ++transmitPopped;
+        llwHead = (llwHead + 1) % llwFrameCapacity;
+        --llwQueued;
+        ++llwPopped;
         if (result == AWDL::BuildResult::Ready)
         {
             ++transmitSequence;
             return true;
         }
-        ++transmitDropped;
     }
     // Whether a peer's unicast data must wait: the peer held by the radio (holdPayloadFor), a
     // further-slot peer that cannot accept frames (holdList, -awdlmultipeer), or, while the
@@ -2935,6 +3080,10 @@ bool AWDLInterface::popTransmitFor(uint8_t *output, size_t available, size_t *wr
 {
     if (!output || !written || !destination || parkedQueued || !transmitQueued)
         return false;
+    // #155 point 2: while any llw0 frame waits in its own FIFO, no A-MSDU packing runs here; popTransmit
+    // sends those first with their QoS TID 7 + RFC 1042 layout.
+    if (llwQueued)
+        return false;
     const auto &frame = transmitFrames[transmitHead];
     if (frame.length < 14 || !AWDL::sameAddress(frame.bytes, destination))
         return false;
@@ -2991,7 +3140,7 @@ bool AWDLInterface::serviceTransmit()
             depths->release();
         }
     }
-    return transmitQueued || parkedQueued || transmitDoneCount;
+    return transmitQueued || parkedQueued || llwQueued || transmitDoneCount;
 }
 
 UInt32 AWDLInterface::rejectTransmit(OSObject *owner, IOSkywalkTxSubmissionQueue *,
@@ -3075,6 +3224,7 @@ void AWDLInterface::releaseNetworkResources()
     else
         dataTransmitEnabled = false;
     transmitQueued = 0;
+    llwQueued = 0;
     transmitHead = 0;
     // The held peer's copies are released with their originating queue.
     parkedQueued = 0;
@@ -3191,6 +3341,10 @@ void AWDLInterface::finalizeBSDInterface(struct __ifnet *interface, unsigned int
 void AWDLInterface::stop(IOService *provider)
 {
     const bool started = nativeStarted;
+    if (stopAckTimer != nullptr)
+        stopAckTimer->cancelTimeout();
+    if (steerTimer != nullptr)
+        steerTimer->cancelTimeout();
     destroyCompanion();
     nativeStarted = false;
     releaseNetworkResources();
@@ -3225,6 +3379,22 @@ void AWDLInterface::free()
         IOLockFree(configurationLock);
         configurationLock = nullptr;
     }
+    if (stopAckTimer)
+    {
+        stopAckTimer->cancelTimeout();
+        if (IOWorkLoop *wl = stopAckTimer->getWorkLoop())
+            wl->removeEventSource(stopAckTimer);
+        stopAckTimer->release();
+        stopAckTimer = nullptr;
+    }
+    if (steerTimer)
+    {
+        steerTimer->cancelTimeout();
+        if (IOWorkLoop *wl = steerTimer->getWorkLoop())
+            wl->removeEventSource(steerTimer);
+        steerTimer->release();
+        steerTimer = nullptr;
+    }
     IO80211AWDLProtocol::free();
 }
 
@@ -3257,6 +3427,16 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
     const bool coexData = featureEnabled("-awdlcoexdata");
     dataDeliverEnabled = coexData || PE_parse_boot_argn("-awdldatarx", &dataCopyArgument,
                                                         sizeof(dataCopyArgument));
+    {
+        int stopAckArg = 0;
+        stopAckEnabled = PE_parse_boot_argn("itlawdlstopack", &stopAckArg, sizeof(stopAckArg))
+            && stopAckArg != 0;
+    }
+    {
+        int steerArg = 1;
+        if (PE_parse_boot_argn("itlawdlsteerkip", &steerArg, sizeof(steerArg)) && steerArg == 0)
+            steerKeepAliveEnabled = false;
+    }
     // Copy counters belong to the -awdldatacopy probe; shown as zero without it, they resemble a
     // failure beside working delivery (#7). Nothing ever set AWDLTransportReady true, so it is
     // no longer published; AWDLDataDelivered and TX counters show the real state.
@@ -3278,6 +3458,40 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
     nativeStarted = true;
     queueWorkLoop = workLoop;
     queueWorkLoop->retain();
+    // One-shot source for the teardown answer. Created here because this is where the interface's
+    // work loop becomes known; the callback runs there, which is the context
+    // processUnicastAfStatus has to be called from.
+    if (stopAckTimer == nullptr)
+    {
+        stopAckTimer = IOTimerEventSource::timerEventSource(this, itlAwdlStopAckFire);
+        if (stopAckTimer == nullptr)
+        {
+            stage("stop-ack-timer-alloc-failed");
+        }
+        else if (workLoop->addEventSource(stopAckTimer) != kIOReturnSuccess)
+        {
+            stopAckTimer->release();
+            stopAckTimer = nullptr;
+            stage("stop-ack-timer-add-failed");
+        }
+    }
+    if (steerTimer == nullptr)
+    {
+        steerTimer = IOTimerEventSource::timerEventSource(this, itlAwdlSteerFire);
+        if (steerTimer == nullptr || workLoop->addEventSource(steerTimer) != kIOReturnSuccess)
+        {
+            if (steerTimer != nullptr)
+            {
+                steerTimer->release();
+                steerTimer = nullptr;
+            }
+            stage("steer-timer-add-failed");
+        }
+        else
+        {
+            steerTimer->setTimeoutUS(1000000);
+        }
+    }
 
     stage("allocating-pools");
     // iface162: the TX pool must outlast macOS's own awdl0 queue. The flowswitch copies each
@@ -3296,8 +3510,12 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
         txPoolPackets = uint32_t(requestedPool);
     const IOSkywalkPacketBufferPool::PoolOptions txOptions = {
         txPoolPackets, txPoolPackets, kItlAWDLPacketBufferSize, 1, 4096, 0, 0};
+    // #155 point 2: 128 packets ran the receive pool dry on the camera's IDR burst (ItlwmLLWRxFailed 108,
+    // and the flowswitch then dropped the batch). 1024 covers a key frame's worth of 1415-byte MPDUs plus
+    // the A-MSDUs split out of them; the submission and completion queues double with it.
+    constexpr uint32_t rxPoolPackets = 1024;
     const IOSkywalkPacketBufferPool::PoolOptions options = {
-        128, 128, kItlAWDLPacketBufferSize, 1, 4096, 0, 0};
+        rxPoolPackets, rxPoolPackets, kItlAWDLPacketBufferSize, 1, 4096, 0, 0};
     // Pool type: IOSkywalkFamily maps 0 to KBIF_QUANTUM and 2 to KBIF_BUFFER_ON_DEMAND. On Sequoia
     // (XNU 11417) and Sonoma, a quantum pool receives quantum metadata, which nx_check_pp rejects
     // for a network interface (EINVAL from kern_nexus_controller_alloc_net_provider_instance), so
@@ -3323,8 +3541,8 @@ IOReturn AWDLInterface::initializeNetwork(IO80211Controller *controller, IOWorkL
     stage("allocating-queues");
     packetQueues[0] = itlMakeTxSubmission(txPool, 64, 0, this, rejectTransmit, nullptr, 0);
     packetQueues[1] = itlMakeTxCompletion(txPool, 64, 0, this, nullptr, nullptr, 0);
-    packetQueues[2] = itlMakeRxSubmission(rxPool, 64, 1, 0, this, deferReceive, nullptr, 0);
-    packetQueues[3] = itlMakeRxCompletion(rxPool, 64, 0, this, nullptr, nullptr, 0);
+    packetQueues[2] = itlMakeRxSubmission(rxPool, 128, 1, 0, this, deferReceive, nullptr, 0);
+    packetQueues[3] = itlMakeRxCompletion(rxPool, 128, 0, this, nullptr, nullptr, 0);
     for (size_t qi = 0; qi < 4; ++qi)
         if (packetQueues[qi] == nullptr)
             return fail(kIOReturnNoMemory);
@@ -3682,6 +3900,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     // Report any unicast-MI answer recorded by the receive path. This builder runs in the work
     // loop, which is where io80211 expects to be called back from.
     interface->maybePostSyntheticUmiAck();
+    interface->maybePostStopUmiAck();
     interface->postPendingUnicastMIAck();
     const auto status = interface->copyFrameConfiguration(snapshot);
     if (status != kIOReturnSuccess)

@@ -66,6 +66,14 @@ inline unsigned firstSetBit(uint8_t mask)
     return static_cast<unsigned>(__builtin_ctz(mask));
 }
 
+// #155: the highest pending TID. A camera session's realtime flow is TID 7, the bulk one is TID 0; the
+// lowest-first take() answered TID 0's batch ADDBA first and starved the realtime flow for a whole
+// station setup. Peers are still picked lowest-first (firstSetBit): only the TID order flips.
+inline unsigned lastSetBit(uint8_t mask)
+{
+    return static_cast<unsigned>(31 - __builtin_clz(static_cast<unsigned>(mask)));
+}
+
 inline void writeActionPrefix(uint8_t *frame, const uint8_t *destination,
                               const uint8_t *source, const uint8_t *bssid,
                               uint16_t sequence, uint8_t token,
@@ -150,7 +158,7 @@ struct PendingAddbaRequests {
         if (ready == 0)
             return false;
 
-        const unsigned tid = ba_detail::firstSetBit(ready);
+        const unsigned tid = ba_detail::lastSetBit(ready);
         request = requests[tid];
         discard(tid);
         return true;
