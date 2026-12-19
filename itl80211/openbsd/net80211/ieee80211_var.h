@@ -448,6 +448,9 @@ struct ieee80211com {
     /* The channel width has changed (20<->2040) */
     void            (*ic_update_chw)(struct ieee80211com *);
 #ifdef AIRPORT_WCL
+    // Unassociated AWDL: pause the infinite S_SCAN loop while no join/scan is requested, so the
+    // radio goes idle and the coexistence listener gets the quiet window (ported from alpha.1).
+    bool ic_awdl_unassoc_idle_scan;
     bool ic_wcl_mac_reconfig;
     bool ic_wcl_enterprise;
     bool ic_wcl_join_requested;

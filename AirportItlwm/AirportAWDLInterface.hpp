@@ -40,6 +40,8 @@ public:
     // -awdlpeercache: post chip indications for IO80211's cache requests, then
     // ask IO80211 to cache AWDL data peers. Called from driver timers/work loop.
     void runPeerCache();
+    // Only the indications part of runPeerCache. `fast`: from the one-shot timer setPEER_CACHE_CONTROL kicks.
+    bool postPeerCacheIndications(bool fast = false);
 
     // All transmit-facing calls below require the shared gate.
     bool serviceTransmit();
@@ -54,6 +56,9 @@ public:
                        uint8_t peer[6], uint64_t nowUS,
                        const uint8_t *execSlots = nullptr);
     void noteUnicastMISent();
+    // TX status of a unicast MI (event 0x45): 0 = acked, 1 = not acked. Posted from the watchdog work loop.
+    void noteUnicastMIStatus(const uint8_t peer[6], bool acked);
+    void runUnicastMIStatus();
 
     // Convert the oldest queued frame into caller-owned storage. Frames for
     // holdPayloadFor (and every peer in holdList) park instead of blocking all.
@@ -450,7 +455,12 @@ private:
     uint8_t umiPeer[6] = {};
     uint64_t umiAtUS = 0;
     unsigned umiRequests = 0, umiRejected = 0, umiReplaced = 0, umiSent = 0,
-             umiStale = 0, umiBuildFailed = 0, umiOnDwell = 0;
+             umiStale = 0, umiBuildFailed = 0, umiOnDwell = 0, umiKept = 0;
+    struct UmiStatus { uint8_t peer[6]; bool acked; };
+    static constexpr unsigned kUmiStatusQueue = 8;
+    UmiStatus umiStatusQueue[kUmiStatusQueue] = {};
+    unsigned umiStatusHead = 0, umiStatusCount = 0;   // under configurationLock
+    unsigned umiAcked = 0, umiNotAcked = 0, umiStatusPosted = 0, umiStatusDropped = 0;
 
     uint32_t afTxModeValue = 0;
     AWDLRequestedValue<apple80211_ssid_data> requestedSSID;

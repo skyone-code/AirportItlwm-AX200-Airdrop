@@ -204,6 +204,7 @@ class AirportItlwm : public IO80211Controller
     bool createMediumTables(const IONetworkMedium **primary);
     void releaseAll();
     void watchdogAction(IOTimerEventSource *timer);
+    void postAWDLUmiStatus();
     void publishRxErrors();
     uint32_t rxErrorsTick = 0;
     uint32_t rxErrorsLastSum = 0;

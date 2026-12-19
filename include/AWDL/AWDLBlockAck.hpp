@@ -64,6 +64,12 @@ inline unsigned firstSetBit(uint8_t mask)
     return static_cast<unsigned>(__builtin_ctz(mask));
 }
 
+inline unsigned lastSetBit(uint8_t mask)
+{
+    return 31U - static_cast<unsigned>(__builtin_clz(
+        static_cast<unsigned>(mask)));
+}
+
 inline void writeActionPrefix(uint8_t *frame, const uint8_t *destination,
                               const uint8_t *source, const uint8_t *bssid,
                               uint16_t sequence, uint8_t token,
@@ -148,7 +154,9 @@ struct PendingAddbaRequests {
         if (ready == 0)
             return false;
 
-        const unsigned tid = ba_detail::firstSetBit(ready);
+        // Pick the highest pending TID first so real-time llw0 traffic (TID 7)
+        // is not queued behind best-effort bulk traffic (TID 0).
+        const unsigned tid = ba_detail::lastSetBit(ready);
         request = requests[tid];
         discard(tid);
         return true;

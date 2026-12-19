@@ -89,6 +89,9 @@ volatile uint32_t awdlReqSecondaryMaster;
 volatile uint32_t awdlUmiPending, awdlUmiGo;
 static uint32_t awdlUmiReoffers;
 volatile uint64_t awdlUmiAtUS;
+// 1 while the companion low-latency interface (llw0 / Continuity Camera / Sidecar) is active.
+volatile uint32_t awdlLlwActive;
+extern void itlAWDLTouchLlwTraffic();   // defined in ItlIwx.cpp; refreshes the 5 s llw0 traffic lease for -itlawdlrtgate/noch6
 static bool umiEnabled()
 {
     static int cached = -1;
@@ -97,7 +100,8 @@ static bool umiEnabled()
         int dummy = 0;
         cached = PE_parse_boot_argn("-awdlumi", &dummy, sizeof(dummy)) ? 1 : 0;
     }
-    return cached == 1;
+    // Upstream 0.8.0: UMI is on whenever LLW is active, even without the -awdlumi experiment flag.
+    return cached == 1 || awdlLlwActive != 0;
 }
 static uint64_t uptimeMicroseconds()
 {
@@ -284,6 +288,12 @@ extern bool activityWindowStart(uint8_t *out36, uint64_t *nextInUS);
 extern bool activityWindowEnd(uint8_t *out, size_t length);
 static int itlAwStartState; // 0 not read yet, 1 off, 2 on
 static IOTimerEventSource *itlAwStartTimer;
+#if defined(AWDL_NATIVE)
+static IOTimerEventSource *itlPeerCacheTimer;
+static uint32_t itlPeerCacheFastPosts;
+static void itlPeerCacheFire(OSObject *owner, IOTimerEventSource *sender);
+void itlAWDLPeerCacheKick();
+#endif
 static uint32_t itlAwStartPosted, itlAwStartIdle, itlAwStartWatch;
 // -awdlstats: AWDL RX counters for macOS. IO80211's AWDL data-mode monitor
 // (IO80211AWDLPeerManager::monitorAWDLDataMode) reads RX/TX packet counters from the AWDL peer
@@ -484,6 +494,9 @@ IOReturn AWDLInterface::setCOMPANION_SKYWALK_IF_CREATE(
         }
 
         companionInterface = created;
+        // Upstream 0.8.0 enables UMI as soon as the companion interface exists, not only when llw0 is enabled:
+        // macOS sends its RTG Ensemble UMI before bringing the llw0 link up.
+        awdlLlwActive = 1U;
         snprintf(data->bsdName, sizeof(data->bsdName), "%s", created->bsdName());
         companionLastResult = kIOReturnSuccess;
         setProperty("LLWCompanionLastResult", (unsigned long long)companionLastResult, 32);
@@ -513,6 +526,7 @@ IOReturn AWDLInterface::setCOMPANION_SKYWALK_IF_CREATE(
 void AWDLInterface::destroyCompanion()
 {
 #if defined(ITL_AWDL_LLW)
+    awdlLlwActive = 0U;
     if (companionInterface == nullptr)
         return;
     companionInterface->tearDown();
@@ -528,7 +542,9 @@ void AWDLInterface::destroyCompanion()
 // the actual radio owner.
 IOReturn AWDLInterface::setLLW_PARAMS(apple80211_llw_params *data)
 {
-    return storeRequested(requestedLLWParams, data, "LLW_PARAMS");
+    const IOReturn result = storeRequested(requestedLLWParams, data, "LLW_PARAMS");
+    itlAWDLTouchLlwTraffic();
+    return result;
 }
 
 IOReturn AWDLInterface::getLLW_PARAMS(apple80211_llw_params *data)
@@ -810,64 +826,14 @@ AWDLInterface::setAWDL_PEER_TRAFFIC_REGISTRATION(apple80211_awdl_peer_traffic_re
             setProperty(key, data->version, 32);
         }
     }
-    void *peerManager = itlSkywalkGetPeerManager(
-        static_cast<IO80211SkywalkInterface *>(this));
-    if (peerManager == nullptr) {
-        setProperty("AWDL_RTGTrafficManager", "not-published");
-        return kIOReturnNotReady;
-    }
-    // IO80211 hands the driver a zero-initialized registration (version 0) and
-    // Apple's own driver stamps the native version before forwarding it to the
-    // peer manager. The native entry rejects version 0 with kIOReturnNotPermitted,
-    // so stamp it here and restore the caller's value afterwards.
-    const uint32_t callerVersion = data->version;
-    {
-        const uint8_t *raw = reinterpret_cast<const uint8_t *>(data);
-        char hex[512];
-        size_t used = 0;
-        for (size_t i = 0; i < 0xb8 && used + 3 < sizeof(hex); ++i)
-            used += snprintf(hex + used, sizeof(hex) - used, "%02x", raw[i]);
-        IORegistryEntry::getRegistryRoot()->setProperty("AWDL_RTGRegBytes", hex);
-    }
-    setProperty("AWDL_RTGOriginalVersion", callerVersion, 32);
-    setProperty("AWDL_RTGNameLen", data->name_len, 32);
-    setProperty("AWDL_RTGActive", data->active, 32);
-    data->version = 1;
-    setProperty("AWDL_RTGLastName", data->name);
-    setProperty("AWDL_RTGLastLen", data->name_len, 32);
-    setProperty("AWDL_RTGLastActive", data->active, 32);
-    // There are only two RTG channels here: sidecar has its own, every other
-    // registration shares the direct ensemble channel. Match native dispatch by
-    // name; the active flag in this struct is not what native uses.
-    const bool sidecarRegistration =
-        data->name_len == 7 && memcmp(data->name, "sidecar", 7) == 0;
-    if (!sidecarRegistration) {
-        itlLLWSetRealTimeGroupState(peerManager, true);
-        setProperty("AWDL_RTGRealtimePre", 1, 32);
-    }
-    logRtgSideCarState("before", peerManager);
-    const int result = itlAWDLSetPeerTrafficRegistration(peerManager, data);
-    logRtgSideCarState("after", peerManager);
-    data->version = callerVersion;
-    setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32);
+    // Upstream 0.8.0: acknowledged only. IO80211's own peer manager runs the RTG Ensemble/UMI handshake and
+    // calls this method as the driver notification; calling IO80211AWDLPeerManager::setAwdlPeerTrafficRegistration
+    // back from here re-enters this method once the UMI succeeds (recursion -> double fault).
+    setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(kIOReturnSuccess), 32);
     if (callIndex < 2) {
         char key[40];
         snprintf(key, sizeof(key), "AWDL_RTG%uResult", callIndex);
-        setProperty(key, static_cast<uint32_t>(result), 32);
-    }
-    if (result != kIOReturnSuccess) {
-        // A failed Ensemble start leaves the peer marked RTG-active; subsequent
-        // camera opens then skip traffic registration and keep the stale state.
-        // Roll the registration back so the next open starts a clean UMI exchange.
-        if (data->active != 0) {
-            apple80211_awdl_peer_traffic_registration rollback = *data;
-            rollback.version = 1;
-            rollback.active = 0;
-            const int rollbackResult =
-                itlAWDLSetPeerTrafficRegistration(peerManager, &rollback);
-            setProperty("AWDL_RTGRollbackResult", static_cast<uint32_t>(rollbackResult), 32);
-        }
-        return static_cast<IOReturn>(result);
+        setProperty(key, static_cast<uint32_t>(kIOReturnSuccess), 32);
     }
     ++rtgTrafficRegistrations;
     rtgTrafficRegistered = data->active != 0;
@@ -965,6 +931,10 @@ IOReturn AWDLInterface::setPEER_CACHE_CONTROL(apple80211_peer_cache_control *dat
     peerCacheLastPeer[0] = raw[12];
     peerCacheLastPeer[1] = raw[13];
     publishPeerCache();
+    // The indication goes out right after this call returns, as a chip's does, not at the next 0.4 s tick:
+    // macOS's UMI timer checks "cached" about 60 to 150 ms after the add and drops a peer that is not cached.
+    if (result == kIOReturnSuccess)
+        itlAWDLPeerCacheKick();
     return result;
 }
 
@@ -972,15 +942,15 @@ IOReturn AWDLInterface::setPEER_CACHE_CONTROL(apple80211_peer_cache_control *dat
 // address bytes are visible.
 void AWDLInterface::publishPeerCache()
 {
-    char text[256];
+    char text[320];
     snprintf(text, sizeof(text),
              "adds %u updates %u deletes %u other %u refused %u; last op %u ver %u peer ..:%02x:%02x; "
-             "asked %u already cached %u, indications posted %u lost %u, activity rx %u tx %u%s",
+             "asked %u already cached %u, indications posted %u lost %u (fast runs %u), activity rx %u tx %u%s",
              peerCacheAdds, peerCacheUpdates, peerCacheDeletes, peerCacheOther, peerCacheRefused,
              peerCacheLastOp,
              peerCacheLastVersion, peerCacheLastPeer[0], peerCacheLastPeer[1], peerCache.asks,
-             peerCache.alreadyCached, peerCache.posted, peerCache.dropped, peerCache.rxGiven,
-             peerCache.txGiven, peerCacheAsk ? "" : " (not asking: -awdlnopeercachereq)");
+             peerCache.alreadyCached, peerCache.posted, peerCache.dropped, itlPeerCacheFastPosts,
+             peerCache.rxGiven, peerCache.txGiven, peerCacheAsk ? "" : " (not asking: -awdlnopeercachereq)");
     setProperty("AWDL_PeerCache", text);
 }
 
@@ -997,20 +967,33 @@ extern "C" void itlPeerSetLastRxUnicast(void *peer, unsigned long long when)
     __asm__("__ZN11IO80211Peer28setLastRxUnicastLinkActivityEy");
 extern "C" void itlPeerSetLastQueuePacket(void *peer, unsigned long long when)
     __asm__("__ZN11IO80211Peer18setLastQueuePacketEy");
-void AWDLInterface::runPeerCache()
+bool AWDLInterface::postPeerCacheIndications(bool fast)
 {
     if (!nativeState.accept || !peerCacheAccept)
-        return;
+        return false;
     constexpr unsigned kPeerCacheControlEvent = 51;
     AWDL::PeerCacheRequests::Indication in;
-    bool changed = false;
+    bool posted = false;
     while (peerCache.next(&in))
     {
         uint8_t control[AWDL::PeerCacheRequests::kControlBytes];
         AWDL::PeerCacheRequests::control(in, control);
         reportDataPathEvents(kPeerCacheControlEvent, control, sizeof(control), false);
-        changed = true;
+        posted = true;
     }
+    if (posted && fast)
+    {
+        ++itlPeerCacheFastPosts;
+        publishPeerCache();
+    }
+    return posted;
+}
+
+void AWDLInterface::runPeerCache()
+{
+    if (!nativeState.accept || !peerCacheAccept)
+        return;
+    bool changed = postPeerCacheIndications();
     {
         AWDL::DataPeer peers[AWDL::PeerCacheRequests::kPeers];
         uint8_t due[AWDL::PeerCacheRequests::kPeers][6];
@@ -1183,9 +1166,17 @@ IOReturn AWDLInterface::noteOobRequest(const apple80211_awdl_oob_request *data, 
 
 IOReturn AWDLInterface::setAWDL_OOB_REQUEST(apple80211_awdl_oob_request *data)
 {
+    static uint32_t oobReqCalls, oobReqEnabled, oobReqStored;
+    ++oobReqCalls;
+    setProperty("AWDLUmiReqCalls", oobReqCalls, 32);
     const IOReturn result = noteOobRequest(data, "setAWDL_OOB_REQUEST");
-    if (result == kIOReturnSuccess && umiEnabled())
+    const bool enabled = umiEnabled();
+    if (enabled) ++oobReqEnabled;
+    setProperty("AWDLUmiReqEnabled", oobReqEnabled, 32);
+    if (result == kIOReturnSuccess && enabled) {
         storeUnicastMI(data);
+        setProperty("AWDLUmiReqStored", ++oobReqStored, 32);
+    }
     return result;
 }
 
@@ -1214,11 +1205,13 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
     if (reinterpret_cast<uintptr_t>(source) < 0xffffff8000000000ULL)
     {
         reject();
+        if (!groupPeer) noteUnicastMIStatus(peer, false);
         return;
     }
     if (length == 0 || length > sizeof(umiBody) || groupPeer)
     {
         reject();
+        if (!groupPeer) noteUnicastMIStatus(peer, false);
         return;
     }
     if (!ensureConfigurationLock())
@@ -1228,12 +1221,16 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
     }
     auto *local = static_cast<uint8_t *>(IOMalloc(length));
     if (!local)
+    {
+        noteUnicastMIStatus(peer, false);
         return;
+    }
     memcpy(local, source, length);
     if (!AWDL::masterIndicationWellFormed(local, length))
     {
         IOFree(local, length);
         reject();
+        noteUnicastMIStatus(peer, false);
         return;
     }
     // The peer manager builds TLV 18 from its cached cluster identity, which on this machine is
@@ -1291,9 +1288,26 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
     }
     if (options & 8)
         ++umiOnDwell;
+    uint8_t replacedPeer[6];
     IOLockLock(configurationLock);
-    if (umiLength)
+    // macOS retries a unicast MI on its own timer while the first request is still waiting for a
+    // transmit window. Keep the byte-identical pending request instead of replacing it (and
+    // reporting not-acked for it) before the radio ever sent it.
+    if (umiLength != 0 && umiLength == length && memcmp(umiBody, local, length) == 0 &&
+        memcmp(umiPeer, peer, sizeof(umiPeer)) == 0)
+    {
+        ++umiKept;
+        IOLockUnlock(configurationLock);
+        IOFree(local, length);
+        publishUnicastMI();
+        return;
+    }
+    const bool replaced = umiLength != 0;
+    if (replaced)
+    {
         ++umiReplaced;
+        memcpy(replacedPeer, umiPeer, sizeof(replacedPeer));
+    }
     memcpy(umiBody, local, length);
     umiLength = length;
     // Keep a copy: macOS asks once, but a far end only joins after seeing the offer repeatedly, so
@@ -1307,6 +1321,8 @@ void AWDLInterface::storeUnicastMI(const apple80211_awdl_oob_request *data)
     IOLockUnlock(configurationLock);
     IOFree(local, length);
     __atomic_store_n(&awdlUmiPending, 1U, __ATOMIC_SEQ_CST);
+    if (replaced)
+        noteUnicastMIStatus(replacedPeer, false);   // the older one never went out
     // Read-only evidence: the exact body macOS handed us, so the TLV we transmit can be compared
     // byte for byte against the peer-side view. Capped at 200 bytes to keep the property small.
     {
@@ -1375,12 +1391,18 @@ bool AWDLInterface::takeUnicastMI(uint8_t *output, size_t capacity, size_t *writ
     // macOS asks within its AW about the peer it awaits; the radio holds one at most 1.1 s for the
     // peer's AW, so one older than 2.2 s (with no frame sent meanwhile) is stale.
     if (length && nowUS > atUS && nowUS - atUS > 2200000ULL)
+    {
         ++umiStale;
+        noteUnicastMIStatus(peer, false);
+    }
     else if (length)
     {
         built = buildMITLVs(mi, length, output, capacity, written, execSlots);
         if (!built)
+        {
             ++umiBuildFailed;
+            noteUnicastMIStatus(peer, false);
+        }
     }
     IOFree(mi, sizeof(umiBody));
     publishUnicastMI();
@@ -1407,15 +1429,68 @@ void AWDLInterface::noteUnicastMISent()
 
 void AWDLInterface::publishUnicastMI()
 {
-    char text[160];
+    char text[352];
     snprintf(text, sizeof(text),
-             "requests %u rejected %u replaced %u sent %u stale %u build-failed %u on-dwell %u",
-             umiRequests, umiRejected, umiReplaced, umiSent, umiStale, umiBuildFailed, umiOnDwell);
+             "requests %u rejected %u replaced %u kept %u sent %u stale %u build-failed %u on-dwell %u; "
+             "status acked %u not-acked %u posted %u dropped %u",
+             umiRequests, umiRejected, umiReplaced, umiKept, umiSent, umiStale, umiBuildFailed, umiOnDwell,
+             umiAcked, umiNotAcked, umiStatusPosted, umiStatusDropped);
     setProperty("AWDLUmi", text);
+}
+
+// From the firmware's TX completion for a sync frame that carried a unicast MI: IO80211's UMI chain waits for this
+// (EnsembleUMIStatusDone), otherwise RTG registration times out. Posted on the watchdog work loop.
+void AWDLInterface::noteUnicastMIStatus(const uint8_t peer[6], bool acked)
+{
+    if (!peer || (peer[0] & 1) || !umiEnabled() || !ensureConfigurationLock())
+        return;
+    IOLockLock(configurationLock);
+    const bool room = umiStatusCount < kUmiStatusQueue;
+    if (room) {
+        UmiStatus &entry = umiStatusQueue[(umiStatusHead + umiStatusCount) % kUmiStatusQueue];
+        memcpy(entry.peer, peer, sizeof(entry.peer));
+        entry.acked = acked;
+        ++umiStatusCount;
+    }
+    IOLockUnlock(configurationLock);
+    if (room)
+        ++(acked ? umiAcked : umiNotAcked);
+    else
+        ++umiStatusDropped;
+    itlAWDLPeerCacheKick();   // upstream itlAWDLUmiStatusKick: post on the next work-loop timer turn
+}
+
+void AWDLInterface::runUnicastMIStatus()
+{
+    if (!configurationLock || !nativeState.accept)
+        return;
+    constexpr unsigned kUnicastAfStatusEvent = 0x45;
+    UmiStatus due[kUmiStatusQueue];
+    unsigned n = 0;
+    IOLockLock(configurationLock);
+    while (umiStatusCount && n < kUmiStatusQueue) {
+        due[n++] = umiStatusQueue[umiStatusHead];
+        umiStatusHead = (umiStatusHead + 1) % kUmiStatusQueue;
+        --umiStatusCount;
+    }
+    IOLockUnlock(configurationLock);
+    for (unsigned i = 0; i < n; ++i) {
+        // apple80211_actionFrame_status as processUnicastAfStatus reads it: peer at +0, TX status at +6
+        // (0 = acked, anything else = DID NOT ack). The rest stays zero.
+        uint8_t status[64] = {};
+        memcpy(status, due[i].peer, 6);
+        status[6] = due[i].acked ? 0 : 1;
+        reportDataPathEvents(kUnicastAfStatusEvent, status, sizeof(status), false);
+        ++umiStatusPosted;
+    }
+    if (n)
+        publishUnicastMI();
 }
 
 IOReturn AWDLInterface::setAWDL_OOB_AUTO_REQUEST(apple80211_awdl_oob_request *data)
 {
+    static uint32_t oobAutoCalls;
+    setProperty("AWDLUmiAutoCalls", ++oobAutoCalls, 32);
     const IOReturn result = noteOobRequest(data, "setAWDL_OOB_AUTO_REQUEST");
     if (result == kIOReturnSuccess && masterIndicationEnabled)
     {
@@ -1835,12 +1910,16 @@ void AWDLInterface::observeDataFrame(const uint8_t *frame, size_t length)
     if (view.ip.rfc1042)
     {
         if (companionInterface != nullptr && dataDeliverEnabled && companionInterface->wants(view))
+        {
             companionInterface->deliver(view);
+            itlAWDLTouchLlwTraffic();
+        }
         return;
     }
     if (companionInterface != nullptr && dataDeliverEnabled && companionInterface->wants(view))
     {
         companionInterface->deliver(view);
+        itlAWDLTouchLlwTraffic();
         return;
     }
 #endif
@@ -2180,6 +2259,7 @@ bool AWDLInterface::queueCompanionTransmit(const uint8_t *ethernet, size_t lengt
     frame.length = uint16_t(length);
     frame.llw = true;
     ++transmitQueued;
+    itlAWDLTouchLlwTraffic();
     return true;
 }
 
@@ -3188,8 +3268,7 @@ IOReturn AirportItlwm::buildAWDLSyncProbe(mbuf_t *packet, uint64_t nowUS)
     // A unicast MI requested by macOS is sent first, to its peer, and does not consume the MI turn.
     uint8_t umiPeer[6] = {};
     size_t umiLength = 0;
-    if (!awdlUmiPending)
-        interface->reofferUnicastMI(nowUS);
+    // Upstream 0.8.0 sends the UMI once per macOS request; the old 120 ms re-offer cache is disabled.
     const bool isUMI = awdlUmiPending && awdlUmiGo &&
                        interface->takeUnicastMI(snapshot->staticTLVs, sizeof(snapshot->staticTLVs),
                                                 &umiLength, umiPeer, nowUS, execPlan);
@@ -3594,6 +3673,15 @@ void AirportItlwm::releaseAll()
         watchdogTimer->release();
         watchdogTimer = NULL;
     }
+    if (itlPeerCacheTimer)
+    {
+        IOTimerEventSource *timer = itlPeerCacheTimer;
+        itlPeerCacheTimer = nullptr;
+        timer->cancelTimeout();
+        if (fWatchdogWorkLoop)
+            fWatchdogWorkLoop->removeEventSource(timer);
+        timer->release();
+    }
     OSSafeReleaseNULL(fWatchdogWorkLoop);
     teardownAWDLInterface();
 #ifdef AIRPORT_WCL
@@ -3756,6 +3844,75 @@ static void itlReportAWDLData(AirportItlwm *self)
         itlAwdlStatsAddedTx += txDelta;
     }
 }
+
+#if defined(AWDL_NATIVE)
+// -awdlpeercache: posts the indications for IO80211's cache requests just after its call returns (setPEER_CACHE_CONTROL
+// kicks it), on the watchdog work loop like runPeerCache. Without the timer (not yet created) the 0.4 s tick and the
+// watchdog still post them.
+static void itlPeerCacheFire(OSObject *owner, IOTimerEventSource *)
+{
+    auto self = OSDynamicCast(AirportItlwm, owner);
+    if (!self)
+        return;
+    if (self->fAWDLInterface)
+        static_cast<AWDLInterface *>(self->fAWDLInterface)->postPeerCacheIndications(true);
+    self->postAWDLUmiStatus();
+}
+
+void itlAWDLPeerCacheKick()
+{
+    if (itlPeerCacheTimer)
+        itlPeerCacheTimer->setTimeoutUS(1);
+}
+
+// ItlIwx.cpp reports the firmware TX result for a sync frame carrying a unicast MI. The TX path may run outside the
+// gate, so results wait here (spinlock, no allocation) until the timer hands them to AWDLInterface on the watchdog work loop.
+struct ItlUmiTxResult { uint8_t peer[6]; bool acked; };
+static IOSimpleLock *itlUmiTxLock;
+static ItlUmiTxResult itlUmiTxQueue[8];
+static unsigned itlUmiTxHead, itlUmiTxCount, itlUmiTxDropped;
+void itlAWDLUmiTxResult(IOEthernetController *, const uint8_t *peer, bool acked)
+{
+    IOSimpleLock *lock = itlUmiTxLock;
+    if (!peer || !lock)
+        return;
+    IOSimpleLockLock(lock);
+    if (itlUmiTxCount < nitems(itlUmiTxQueue)) {
+        ItlUmiTxResult &entry = itlUmiTxQueue[(itlUmiTxHead + itlUmiTxCount) % nitems(itlUmiTxQueue)];
+        memcpy(entry.peer, peer, sizeof(entry.peer));
+        entry.acked = acked;
+        ++itlUmiTxCount;
+    } else {
+        ++itlUmiTxDropped;
+    }
+    IOSimpleLockUnlock(lock);
+    itlAWDLPeerCacheKick();   // same work-loop timer as the peer cache kick
+}
+
+void AirportItlwm::postAWDLUmiStatus()
+{
+    ItlUmiTxResult due[nitems(itlUmiTxQueue)];
+    unsigned n = 0, dropped = 0;
+    if (IOSimpleLock *lock = itlUmiTxLock) {
+        IOSimpleLockLock(lock);
+        while (itlUmiTxCount && n < nitems(due)) {
+            due[n++] = itlUmiTxQueue[itlUmiTxHead];
+            itlUmiTxHead = (itlUmiTxHead + 1) % nitems(itlUmiTxQueue);
+            --itlUmiTxCount;
+        }
+        dropped = itlUmiTxDropped;
+        IOSimpleLockUnlock(lock);
+    }
+    if (!fAWDLInterface)
+        return;
+    auto *interface = static_cast<AWDLInterface *>(fAWDLInterface);
+    for (unsigned i = 0; i < n; ++i)
+        interface->noteUnicastMIStatus(due[i].peer, due[i].acked);
+    interface->runUnicastMIStatus();
+    if (dropped)
+        setProperty("AWDLUmiTxResultsDropped", dropped, 32);
+}
+#endif
 
 // See itlAwStartState.
 static void itlAwStartFire(OSObject *owner, IOTimerEventSource *sender)
@@ -3920,6 +4077,17 @@ void AirportItlwm::watchdogAction(IOTimerEventSource *timer)
     if (fAWDLInterface)
         static_cast<AWDLInterface *>(fAWDLInterface)
             ->runPeerCache(); // also from the AW-start timer
+    if (!itlUmiTxLock)
+        itlUmiTxLock = IOSimpleLockAlloc();   // kept for the kext's lifetime; TX path may hold it during teardown
+    if (!itlPeerCacheTimer && fWatchdogWorkLoop)
+    { // created once, from the watchdog
+        IOTimerEventSource *timer = IOTimerEventSource::timerEventSource(this, itlPeerCacheFire);
+        if (timer && fWatchdogWorkLoop->addEventSource(timer) == kIOReturnSuccess)
+            itlPeerCacheTimer = timer;
+        else
+            OSSafeReleaseNULL(timer);
+    }
+    postAWDLUmiStatus();   // fallback for a missed kick
 #endif
     if (!itlAwStartState)
     { // started once, from the watchdog
@@ -4378,17 +4546,8 @@ bool AirportItlwm::startDriver(IOService *provider)
 
 #ifdef AIRPORT_WCL
                 itlMccProbeReadBios(pciNub);
-                int heEnabled = 0;
-                /* The documented token is awdl_he=1, while OpenCore boot-args are often
-                 * written -awdl_he=1. PE_parse_boot_argn matches token text, so accept
-                 * either spelling; otherwise HEON never reaches the controller and the
-                 * PHY table remains a/b/g/n/ac. */
-                auto parseHe = [&](const char *primary, const char *fallback) -> bool {
-                    if (PE_parse_boot_argn(primary, &heEnabled, sizeof(heEnabled)))
-                        return true;
-                    return PE_parse_boot_argn(fallback, &heEnabled, sizeof(heEnabled));
-                };
-                if (parseHe("awdl_he", "-awdl_he") && heEnabled == 1)
+                int he_enabled = 0;
+                if (PE_parse_boot_argn("itlwm_he", &he_enabled, sizeof(he_enabled)) && he_enabled == 1)
                     fHalService->get80211Controller()->ic_userflags |= IEEE80211_F_HEON;
                 auto bootRangeU32 = [](const char *token, uint32_t lo, uint32_t hi, uint32_t *slot) -> void {
                     uint32_t v = 0;

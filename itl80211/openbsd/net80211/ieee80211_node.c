@@ -1567,11 +1567,17 @@ ieee80211_end_scan(struct _ifnet *ifp)
              * This will loop forever until an access point is found.
              */
             ieee80211_reset_scan(ifp);
-            if (ieee80211_next_mode(ifp) == IEEE80211_MODE_AUTO ||
-                (ic->ic_caps & IEEE80211_C_SCANALLBAND))
-                ic->ic_scan_count++;
-            
-            ieee80211_next_scan(ifp);
+            if (!ic->ic_awdl_unassoc_idle_scan
+#ifdef AIRPORT_WCL
+                || ic->ic_wcl_join_requested || ic->ic_wcl_scan_requested
+#endif
+            ) {
+                if (ieee80211_next_mode(ifp) == IEEE80211_MODE_AUTO ||
+                    (ic->ic_caps & IEEE80211_C_SCANALLBAND))
+                    ic->ic_scan_count++;
+                
+                ieee80211_next_scan(ifp);
+            }
         }
         return;
     }

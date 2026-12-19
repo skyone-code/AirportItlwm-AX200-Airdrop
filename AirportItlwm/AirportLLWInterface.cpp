@@ -238,7 +238,16 @@ void ItlLLWInterface::applyRealtime(bool enable)
         return;
     }
     llwLogSideCarState("apply-realtime", peerManager, controller);
-    if (enable) {
+    // The old one-shot synthetic RemoteCamera registration is now opt-in (-itlawdlrtginject=1). With RTG share
+    // and the immediate peer-cache indication, macOS's own traffic registration is the primary path.
+    static int rtgInject = -1;
+    if (rtgInject < 0) {
+        int value = 0;
+        PE_parse_boot_argn("itlawdlrtginject", &value, sizeof(value));
+        rtgInject = value;
+        setProperty("ItlwmLLWRealtimeRtgInject", rtgInject, 32);
+    }
+    if (enable && rtgInject != 0) {
         static uint32_t findPeerProbes;
         if (findPeerProbes < 20) {
             const uint8_t cameraMac[6] = {0x6a, 0x15, 0x7f, 0xb7, 0x54, 0xff};
@@ -471,16 +480,17 @@ IOReturn ItlLLWInterface::bringUp(IO80211Controller *owner, IOWorkLoop *loop, AW
 
     stage("allocating");
     // A packet pool, as awdl0 uses on Tahoe (a quantum pool is refused for a network interface).
+    // upstream 0.8.0-alpha.1 (PR #164): enlarge llw0 RX pool/queues so Continuity Camera video frames don't starve.
     const IOSkywalkPacketBufferPool::PoolOptions txOptions = {1024, 1024, 2048, 1, 4096, 0, 0};
-    const IOSkywalkPacketBufferPool::PoolOptions rxOptions = {512, 512, 2048, 1, 4096, 0, 0};
+    const IOSkywalkPacketBufferPool::PoolOptions rxOptions = {1024, 1024, 2048, 1, 4096, 0, 0};
     txPool = IOSkywalkPacketBufferPool::withName("itlwm-llw-tx", this, 1, &txOptions);
     rxPool = IOSkywalkPacketBufferPool::withName("itlwm-llw-rx", this, 1, &rxOptions);
     if (!txPool || !rxPool)
         return fail("pool-failed", kIOReturnNoMemory);
     packetQueues[0] = itlMakeTxSubmission(txPool, 64, 0, this, transmitAction, nullptr, 0);
     packetQueues[1] = itlMakeTxCompletion(txPool, 64, 0, this, nullptr, nullptr, 0);
-    packetQueues[2] = itlMakeRxSubmission(rxPool, 64, 1, 0, this, receiveSupplyAction, nullptr, 0);
-    packetQueues[3] = itlMakeRxCompletion(rxPool, 64, 0, this, nullptr, nullptr, 0);
+    packetQueues[2] = itlMakeRxSubmission(rxPool, 128, 1, 0, this, receiveSupplyAction, nullptr, 0);
+    packetQueues[3] = itlMakeRxCompletion(rxPool, 128, 0, this, nullptr, nullptr, 0);
     for (auto queue : packetQueues)
         if (!queue)
             return fail("queue-failed", kIOReturnNoMemory);

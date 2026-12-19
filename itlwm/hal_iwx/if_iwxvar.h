@@ -111,6 +111,7 @@
 #include <IOKit/network/IOMbufMemoryCursor.h>
 #include <IOKit/IODMACommand.h>
 #include <HAL/ItlTx.hpp>
+#include "iwx_mld.h"
 
 #define IWL_CFG_ANY (~0)
 
@@ -632,6 +633,11 @@ struct iwx_softc {
 	ItlQueueMask<IWX_MAX_TVQM_QUEUES> qfullmsk;
     struct iwx_tx_ring sc_tvqm_ring;
     int first_data_qid;
+    uint32_t txq_track_gen;
+    uint16_t txq_active_tids[64];
+    uint32_t sc_mld_gen;
+    struct iwx_mld_mac_shadow sc_mld_mac[4];
+    struct iwx_mld_sta_shadow sc_mld_sta[32];
 
 	int sc_sf_state;
 
@@ -666,6 +672,7 @@ struct iwx_softc {
 #define IWX_INIT_COMPLETE	0x01
 #define IWX_CALIB_COMPLETE	0x02
 #define IWX_PNVM_COMPLETE    0x04
+#define IWX_STATISTICS_COMPLETE 0x08
 
 	struct iwx_ucode_status sc_uc;
 	char sc_fwver[32];
@@ -722,6 +729,7 @@ struct iwx_softc {
 
 	uint8_t *sc_cmd_resp_pkt[IWX_TFD_QUEUE_SIZE_MAX_GEN3];	
 	size_t sc_cmd_resp_len[IWX_TFD_QUEUE_SIZE_MAX_GEN3];
+	uint8_t sc_cmd_error[IWX_TFD_QUEUE_SIZE_MAX_GEN3];
 	int sc_nic_locks;
 
 	struct taskq *sc_nswq;

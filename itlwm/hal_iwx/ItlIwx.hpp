@@ -278,6 +278,19 @@ public:
     int    iwx_nic_init(struct iwx_softc *);
     int    iwx_enable_txq(struct iwx_softc *, int, int, int, int);
     int     iwx_tvqm_alloc_txq(struct iwx_softc *, int, int);
+    void    iwx_txqTrackAdd(struct iwx_softc *, int, int);
+    int     iwx_fw77RemoveQueue(struct iwx_softc *, int, int);
+    void    iwx_fw77RemoveStationQueues(struct iwx_softc *, int);
+    int     iwx_send_baid_status(struct iwx_softc *, const struct iwx_add_sta_cmd *, uint32_t *);
+    int     iwx_mld_translate_cmd(struct iwx_softc *, struct iwx_host_cmd *, bool *);
+    int     iwx_mld_send_mld(struct iwx_softc *, uint8_t, uint16_t, const void *, uint32_t = 0);
+    int     iwx_mld_send_mld_data(struct iwx_softc *, uint8_t, uint16_t, const void *, uint32_t = 0);
+    int     iwx_mld_sta_disable_tx(struct iwx_softc *, int, bool);
+    int     iwx_mld_link_deactivate(struct iwx_softc *, uint32_t, uint32_t);
+    int     iwx_mld_link_remove(struct iwx_softc *, uint32_t, uint32_t);
+    int     iwx_mld_link_add(struct iwx_softc *, uint32_t, uint32_t, uint32_t);
+    int     iwx_mld_link_modify(struct iwx_softc *, uint32_t, uint32_t);
+    int     iwx_mld_send_sta(struct iwx_softc *, const struct iwx_mld_sta_shadow *, uint32_t);
     struct CoexBaQueueOwner { int generation; uint32_t listener, peer; uint8_t slot; };
     int     iwx_tvqm_enable_txq(struct iwx_softc *, int, int, uint32_t, int = IWX_STATION_ID,
                                const CoexBaQueueOwner * = nullptr);
@@ -375,6 +388,8 @@ public:
                                 uint8_t, uint32_t, uint32_t);
     int    iwx_phy_ctxt_cmd_v3(struct iwx_softc *, struct iwx_phy_ctxt *, uint8_t,
                                 uint8_t, uint32_t, uint32_t);
+    int    iwx_phy_ctxt_cmd_v4(struct iwx_softc *, struct iwx_phy_ctxt *, uint8_t,
+                                uint8_t, uint32_t, uint32_t);
     int    iwx_phy_ctxt_cmd(struct iwx_softc *, struct iwx_phy_ctxt *, uint8_t,
             uint8_t, uint32_t, uint32_t);
     int    iwx_send_cmd(struct iwx_softc *, struct iwx_host_cmd *);
@@ -408,6 +423,7 @@ private:
     struct iwx_tx_data *awdlMonitorPending = nullptr;
 public:
     int    iwx_flush_sta_tids(struct iwx_softc *, int, uint16_t);
+    int    iwx_flush_sta_tids_safe(struct iwx_softc *, int, uint16_t);
     int    iwx_flush_sta(struct iwx_softc *, struct iwx_node *);
     int    iwx_drain_sta(struct iwx_softc *sc, struct iwx_node *, int);
     int    iwx_beacon_filter_send_cmd(struct iwx_softc *,
@@ -478,6 +494,7 @@ public:
     void   coexistenceTransmitSend(struct iwx_softc *);
     void   coexistenceCountryAnswer(struct iwx_softc *);
     void   coexistenceRetarget(struct iwx_softc *);
+    bool   coexistenceRtgTransition(struct iwx_softc *, bool share, bool safety, int want, uint8_t width, uint32_t tok);
     void   scheduleSessionProtectionTick(struct iwx_softc *);
     int    scheduleSessionProtectionSend(struct iwx_softc *, uint32_t durationTU);
     int    scheduleSessionProtectionCancel(struct iwx_softc *);

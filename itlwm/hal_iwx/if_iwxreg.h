@@ -1398,6 +1398,7 @@ enum iwx_msix_ivar_for_cause {
 #define IWX_UCODE_TLV_CAPA_SET_LTR_GEN2             50
 #define IWX_UCODE_TLV_CAPA_SET_PPAG                 52
 #define IWX_UCODE_TLV_CAPA_SESSION_PROT_CMD         54
+#define IWX_UCODE_TLV_CAPA_BAID_ML_SUPPORT          63
 #define IWX_UCODE_TLV_CAPA_EXTENDED_DTS_MEASURE        64
 #define IWX_UCODE_TLV_CAPA_SHORT_PM_TIMEOUTS        65
 #define IWX_UCODE_TLV_CAPA_BT_MPLUT_SUPPORT        67
@@ -1413,6 +1414,7 @@ enum iwx_msix_ivar_for_cause {
 #define IWX_UCODE_TLV_CAPA_EXTEND_SHARED_MEM_CFG    80
 #define IWX_UCODE_TLV_CAPA_LQM_SUPPORT            81
 #define IWX_UCODE_TLV_CAPA_LED_CMD_SUPPORT        88
+#define IWX_UCODE_TLV_CAPA_MLD_API_SUPPORT         110
 
 #define IWX_NUM_UCODE_TLV_CAPA 128
 
@@ -1854,6 +1856,79 @@ struct iwx_tx_queue_cfg_rsp {
     uint16_t write_pointer;
     uint16_t reserved;
 } __packed; /* TX_QUEUE_CFG_RSP_API_S_VER_2 */
+
+/* MLD-era queue allocation command (DATA_PATH_GROUP 0x17, API v3). Used by
+ * firmware 77 where legacy SCD_QUEUE_CFG (0x1d) is no longer advertised.
+ * Layout: Linux iwlwifi fw/api/datapath.h struct iwl_scd_queue_cfg_cmd
+ * (TX_QUEUE_CFG_CMD_API_S_VER_3). Response is iwx_tx_queue_cfg_rsp.
+ */
+#define IWX_SCD_QUEUE_CONFIG_CMD 0x17
+enum {
+    IWX_SCD_QUEUE_ADD = 0,
+    IWX_SCD_QUEUE_REMOVE = 1,
+    IWX_SCD_QUEUE_MODIFY = 2,
+};
+struct iwx_scd_queue_cfg_cmd {
+    uint32_t operation;
+    union {
+        struct {
+            uint32_t sta_mask;
+            uint8_t tid;
+            uint8_t reserved[3];
+            uint32_t flags;
+            uint32_t cb_size;
+            uint64_t bc_dram_addr;
+            uint64_t tfdq_dram_addr;
+        } __packed add;
+        struct {
+            uint32_t sta_mask;
+            uint32_t tid;
+        } __packed remove;
+        struct {
+            uint32_t old_sta_mask;
+            uint32_t tid;
+            uint32_t new_sta_mask;
+        } __packed modify;
+    } __packed u;
+} __packed;
+
+/*
+ * RX BAID allocation command (DATA_PATH_GROUP 0x16, API v2.1 on fw77).
+ * Layout: Linux iwlwifi fw/api/datapath.h struct iwl_rx_baid_cfg_cmd.
+ */
+#define IWX_RX_BAID_CONFIG_CMD 0x16
+enum {
+    IWX_RX_BAID_ACTION_ADD = 0,
+    IWX_RX_BAID_ACTION_MODIFY = 1,
+    IWX_RX_BAID_ACTION_REMOVE = 2,
+};
+struct iwx_rx_baid_cfg_cmd {
+    uint32_t action;
+    union {
+        struct {
+            uint32_t sta_id_mask;
+            uint8_t tid;
+            uint8_t reserved[3];
+            uint16_t ssn;
+            uint16_t win_size;
+        } __packed alloc;
+        struct {
+            uint32_t old_sta_id_mask;
+            uint32_t new_sta_id_mask;
+            uint32_t tid;
+        } __packed modify;
+        struct {
+            uint32_t baid;
+        } __packed remove_v1;
+        struct {
+            uint32_t sta_id_mask;
+            uint32_t tid;
+        } __packed remove;
+    } __packed u;
+} __packed;
+struct iwx_rx_baid_cfg_resp {
+    uint32_t baid;
+} __packed; /* RX_BAID_ALLOCATION_RESPONSE_API_S_VER_1 */
 
 
 /*
@@ -3481,6 +3556,35 @@ struct iwx_phy_context_cmd {
     uint32_t reserved;
 } __packed; /* PHY_CONTEXT_CMD_API_VER_3 */
 
+/* Firmware API v4 (cc-a0 fw 74/77): RX chain config moves to RLC_CONFIG_CMD
+ * when its version is 2; the rxchain_info word here becomes reserved.
+ */
+#define IWX_RLC_CONFIG_CMD 0x08
+struct iwx_phy_context_cmd_v4_wire {
+    uint32_t id_and_color;
+    uint32_t action;
+    uint32_t channel;
+    uint8_t band;
+    uint8_t width;
+    uint8_t ctrl_pos;
+    uint8_t channel_reserved;
+    uint32_t lmac_id;
+    uint32_t rxchain_info;
+    uint32_t dsp_cfg_flags;
+    uint32_t reserved;
+} __packed; /* PHY_CONTEXT_CMD_API_VER_4 */
+
+struct iwx_rlc_config_cmd_v2_wire {
+    uint32_t phy_id;
+    uint32_t rx_chain_info;
+    uint32_t rlc_reserved;
+    uint32_t sad_chain_a;
+    uint32_t sad_chain_b;
+    uint32_t sad_mac_id;
+    uint32_t sad_reserved;
+    uint8_t flags;
+    uint8_t reserved[3];
+} __packed; /* RLC_CONFIG_CMD_API_VER_2 */
 
 #define IWX_RX_INFO_PHY_CNT 8
 #define IWX_RX_INFO_ENERGY_ANT_ABC_IDX 1
@@ -4414,6 +4518,17 @@ struct iwx_notif_statistics_v11 {
     struct iwx_statistics_general_v8 general;
     struct iwx_statistics_load_v1 load_stats;
 } __packed; /* STATISTICS_NTFY_API_S_VER_11 */
+
+/* API 14+ statistics notifications use a typed TLV header, not the legacy
+ * fixed-layout iwx_notif_statistics payload.
+ */
+struct iwx_statistics_ntfy_hdr {
+    uint8_t type;
+    uint8_t version;
+    uint16_t size;
+} __packed;
+#define IWX_STATISTICS_TYPE_OPERATIONAL 0
+#define IWX_STATISTICS_TYPE_MASK        0x7f
 
 /**
  * flags used in statistics notification
@@ -8012,7 +8127,7 @@ iwx_cmd_id(uint8_t opcode, uint8_t groupid, uint8_t version)
 }
 
 /* make uint16_t wide id out of uint8_t group and opcode */
-#define IWX_WIDE_ID(grp, opcode) ((grp << 8) | opcode)
+#define IWX_WIDE_ID(grp, opcode) (((grp) << 8) | (opcode))
 
 struct iwx_cmd_header {
     uint8_t cmd;
