@@ -198,6 +198,7 @@ struct BoundedFifo {
     }
 
     const T &front() const { return items[readAt]; }
+    const T &at(unsigned offset) const { return items[(readAt + offset) % N]; }
 
 private:
     T items[N]{};

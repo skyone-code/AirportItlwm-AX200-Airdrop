@@ -590,9 +590,9 @@ static void wclScanPublish(IOService *service, const char *last)
              s.requests, s.accepted, s.badArg, s.notReady, s.busyPending, s.busyJoin,
              s.busyBgscan, s.busyAuth, s.noChannel, s.bgscanFailed, s.stateError, s.doneEvents,
              s.doneSkipped, s.completedOk, s.completedTimeout, s.beaconsWhilePending);
-    service->setProperty("ItlwmScanStats", text);
+    ITL_DIAG_PROP(service, "ItlwmScanStats", text);
     if (last != nullptr)
-        service->setProperty("ItlwmScanLast", last);
+        ITL_DIAG_PROP(service, "ItlwmScanLast", last);
 }
 static uint32_t wclScanPreempts, wclFastLaneRequests;
 
@@ -630,7 +630,7 @@ void AirportItlwmSkywalkInterface::scanLogRequest(AirportItlwmSkywalkInterface *
     char requestText[160];
     snprintf(requestText, sizeof(requestText), "type=%u ssidLen=%u ssidOff=0x%x chN=%u state=%d",
              scan.type, scan.ssidLength, scan.ssidOffset, scan.channelCount, ic->ic_state);
-    self->instance->setProperty("ItlwmWCLScanRequest", requestText);
+    ITL_DIAG_PROP(self->instance, "ItlwmWCLScanRequest", requestText);
     IOLog("AirportItlwm: WCL scan type=%u ssid_len=%u@0x%x ssid=%s channels=%u state=%d\n",
           scan.type, scan.ssidLength, scan.ssidOffset, ssidText, scan.channelCount, ic->ic_state);
 }
@@ -730,7 +730,7 @@ IOReturn AirportItlwmSkywalkInterface::scanActivate(AirportItlwmSkywalkInterface
     if (preempt)
     {
         self->finishWCLScan(kIOReturnAborted);
-        self->instance->setProperty("ItlwmWCLScanPreempts", ++wclScanPreempts, 32);
+        ITL_DIAG_PROP(self->instance, "ItlwmWCLScanPreempts", ++wclScanPreempts, 32);
     }
     self->scanPending = true;
     self->scanCompleted = false;
@@ -869,7 +869,7 @@ void AirportItlwmSkywalkInterface::finishWCLScan(IOReturn status)
         itlScanDiag.finish(int32_t(status), wclUptimeMs());
         static char diagnostic[AWDL::ScanDiag::kRing * AWDL::ScanDiag::kLine];
         itlScanDiag.text(diagnostic, sizeof(diagnostic));
-        instance->setProperty("ItlwmScanDiag", diagnostic);
+        ITL_DIAG_PROP(instance, "ItlwmScanDiag", diagnostic);
     }
 
     if (tellWCLClient)
@@ -948,7 +948,7 @@ IOReturn AirportItlwmSkywalkInterface::beginLegacyScan(const void *request)
                  scan.type, scan.ssidLength, ic ? ic->ic_state : -1,
                  useCachedFastScan ? 1 : 0, scanPending ? 1 : 0,
                  legacyScanPending ? 1 : 0);
-        instance->setProperty("ItlwmLegacyScan", state);
+        ITL_DIAG_PROP(instance, "ItlwmLegacyScan", state);
     }
 
     if (!useCachedFastScan)
@@ -1624,7 +1624,7 @@ bool AirportItlwmSkywalkInterface::wclLqmPostAllowed(int32_t rssi)
     {
         ++wclLqmSuppressed;
         if ((wclLqmSuppressed % 64) == 0 && instance != nullptr)
-            instance->setProperty("ItlwmWCLLqmSuppressed", wclLqmSuppressed, 32);
+            ITL_DIAG_PROP(instance, "ItlwmWCLLqmSuppressed", wclLqmSuppressed, 32);
         return false;
     }
     wclLqmLastPostNs = now;
@@ -1660,8 +1660,8 @@ void AirportItlwmSkywalkInterface::wclPostLinkQuality()
             static_cast<IOSkywalkNetworkInterface *>(this), uint32_t(quality));
         if (result == kIOReturnSuccess)
             wclLinkQualityReported = quality;
-        reportMetric("ItlwmWCLLinkQuality", uint64_t(uint32_t(quality)));
-        reportMetric("ItlwmWCLLinkQualityResult", uint64_t(uint32_t(result)));
+        ITL_DIAG(reportMetric("ItlwmWCLLinkQuality", uint64_t(uint32_t(quality))));
+        ITL_DIAG(reportMetric("ItlwmWCLLinkQualityResult", uint64_t(uint32_t(result))));
     }
 
 #if __IO80211_TARGET != __MAC_15_2
@@ -1674,9 +1674,9 @@ void AirportItlwmSkywalkInterface::wclPostLinkQuality()
     ++wclLqmPeriodicPosts;
     if (wclLqmPeriodicPosts == 1 || (wclLqmPeriodicPosts % 30) == 0)
     {
-        reportMetric("ItlwmWCLLqmPeriodicPosts", wclLqmPeriodicPosts);
-        reportMetric("ItlwmWCLLqmBeaconPosts", wclLqmBeaconPosts);
-        reportMetric("ItlwmWCLLqmLastRssi", uint64_t(uint32_t(rssi.aggregate_rssi)));
+        ITL_DIAG(reportMetric("ItlwmWCLLqmPeriodicPosts", wclLqmPeriodicPosts));
+        ITL_DIAG(reportMetric("ItlwmWCLLqmBeaconPosts", wclLqmBeaconPosts));
+        ITL_DIAG(reportMetric("ItlwmWCLLqmLastRssi", uint64_t(uint32_t(rssi.aggregate_rssi))));
     }
 #endif
 }
@@ -2219,7 +2219,7 @@ IOReturn AirportItlwmSkywalkInterface::setWCL_UPDATE_FAST_LANE(apple80211_fastla
     if (bytes[0] == 0 && bytes[1] == 0)
         return kIOReturnSuccess;
     ++wclFastLaneRequests;
-    instance->setProperty("ItlwmWCLFastLaneRequests", wclFastLaneRequests, 32);
+    ITL_DIAG_PROP(instance, "ItlwmWCLFastLaneRequests", wclFastLaneRequests, 32);
     return kIOReturnSuccess;
 }
 
@@ -2297,7 +2297,7 @@ IOReturn AirportItlwmSkywalkInterface::copyWCLChannels(void *data)
     };
     snprintf(last, sizeof(last), "#%u %.2s 6=%c 36=%c 44=%c 149=%c", ++queries, info->country,
              state(6), state(36), state(44), state(149));
-    instance->setProperty("ItlwmChannelsInfoLast", last);
+    ITL_DIAG_PROP(instance, "ItlwmChannelsInfoLast", last);
     return info->count ? kIOReturnSuccess : kIOReturnNotReady;
 }
 

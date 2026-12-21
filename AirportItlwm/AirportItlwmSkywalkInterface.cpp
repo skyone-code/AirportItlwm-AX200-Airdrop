@@ -806,7 +806,7 @@ IOReturn AirportItlwmSkywalkInterface::setROAM(apple80211_sta_roam_data *data)
         ieee80211_new_state(ic, IEEE80211_S_SCAN, -1);
     }
 
-    setProperty("AWDLLastRoamRequest", targetSet ? "directed" : "any");
+    ITL_DIAG_PROP(this, "AWDLLastRoamRequest", targetSet ? "directed" : "any");
     return kIOReturnSuccess;
 }
 
@@ -815,23 +815,23 @@ IOReturn AirportItlwmSkywalkInterface::setVIRTUAL_IF_CREATE(apple80211_virt_if_c
     if (instance == nullptr)
         return kIOReturnNotReady;
 
-    publishNumber(instance, "AWDLCreateRequests",
-                  __sync_add_and_fetch(&instance->awdlCreateRequests, 1));
+    ITL_DIAG(publishNumber(instance, "AWDLCreateRequests",
+                  __sync_add_and_fetch(&instance->awdlCreateRequests, 1)));
     if (data == nullptr)
     {
-        publishNumber(instance, "AWDLCreateResult", kIOReturnBadArgument);
+        ITL_DIAG(publishNumber(instance, "AWDLCreateResult", kIOReturnBadArgument));
         return kIOReturnBadArgument;
     }
 
-    publishNumber(instance, "AWDLCreateRole", data->role);
+    ITL_DIAG(publishNumber(instance, "AWDLCreateRole", data->role));
     if (!instance->awdlInterfaceTest || data->role != APPLE80211_VIF_AWDL)
     {
-        publishNumber(instance, "AWDLCreateResult", kIOReturnUnsupported);
+        ITL_DIAG(publishNumber(instance, "AWDLCreateResult", kIOReturnUnsupported));
         return kIOReturnUnsupported;
     }
     if (instance->fAWDLInterface != nullptr)
     {
-        publishNumber(instance, "AWDLCreateResult", kIOReturnSuccess);
+        ITL_DIAG(publishNumber(instance, "AWDLCreateResult", kIOReturnSuccess));
         return kIOReturnSuccess;
     }
 
@@ -856,7 +856,7 @@ IOReturn AirportItlwmSkywalkInterface::setVIRTUAL_IF_CREATE(apple80211_virt_if_c
         }
     }
 #endif
-    publishNumber(instance, "AWDLCreateResult", result);
+    ITL_DIAG(publishNumber(instance, "AWDLCreateResult", result));
     return result;
 }
 
@@ -1418,9 +1418,9 @@ static void staScanPublish(IOService *service)
     char text[160];
     formatScanStats(text, sizeof(text));
 #ifdef AIRPORT_WCL
-    service->setProperty("ItlwmScanStatsSTA", text);
+    ITL_DIAG_PROP(service, "ItlwmScanStatsSTA", text);
 #else
-    service->setProperty("ItlwmScanStats", text);
+    ITL_DIAG_PROP(service, "ItlwmScanStats", text);
 #endif
 }
 
@@ -1677,7 +1677,7 @@ void AirportItlwmSkywalkInterface::postLinkQuality()
         static_cast<IOSkywalkNetworkInterface *>(this), uint32_t(quality));
     if (result == kIOReturnSuccess)
         linkQualityReported = up ? quality : 0;
-    setProperty("ItlwmLinkQuality", uint64_t(uint32_t(quality)), 32);
-    setProperty("ItlwmLinkQualityResult", uint64_t(uint32_t(result)), 32);
+    ITL_DIAG_PROP(this, "ItlwmLinkQuality", uint64_t(uint32_t(quality)), 32);
+    ITL_DIAG_PROP(this, "ItlwmLinkQualityResult", uint64_t(uint32_t(result)), 32);
 }
 #endif

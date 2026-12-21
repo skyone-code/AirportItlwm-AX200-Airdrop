@@ -970,8 +970,8 @@ outputActionFrame(OSObject *object, mbuf_t m)
         auto *interface = static_cast<AWDLInterface *>(fAWDLInterface);
         const bool queued = interface->queueActionFrame(
             static_cast<const uint8_t *>(mbuf_data(m)), length);
-        setProperty("AWDLRTGActionQueued", queued ? 1 : 0, 32);
-        setProperty("AWDLRTGActionLength", static_cast<uint32_t>(length), 32);
+        ITL_DIAG_PROP(this, "AWDLRTGActionQueued", queued ? 1 : 0, 32);
+        ITL_DIAG_PROP(this, "AWDLRTGActionLength", static_cast<uint32_t>(length), 32);
     }
     if (m)
         mbuf_freem(m);

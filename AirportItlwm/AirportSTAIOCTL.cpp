@@ -505,7 +505,7 @@ setROAM(OSObject *object, struct apple80211_sta_roam_data *data)
         ieee80211_new_state(ic, IEEE80211_S_SCAN, -1);
     }
 
-    setProperty("AWDLLastRoamRequest", targetSet ? "directed" : "any", 32);
+    ITL_DIAG_PROP(this, "AWDLLastRoamRequest", targetSet ? "directed" : "any", 32);
     return kIOReturnSuccess;
 }
 
@@ -1376,7 +1376,7 @@ static void staScanPublish(IOService *service)
     snprintf(text, sizeof(text), "req=%u ok=%u wrap=%u init=%u lists=%u empty=%u results=%u last=%u",
              staScanRequests, staScanAccepted, staScanWrap, staScanInit, staScanLists, staScanEmptyLists,
              staScanResults, staScanLastCount);
-    service->setProperty("ItlwmScanStats", text);
+    ITL_DIAG_PROP(service, "ItlwmScanStats", text);
 }
 
 static IOReturn staScanRefusal(IOService *service, struct ieee80211com *ic, bool wrapping)

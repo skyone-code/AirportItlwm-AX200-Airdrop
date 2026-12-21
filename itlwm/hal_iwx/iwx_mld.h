@@ -147,6 +147,7 @@ struct iwx_mld_mac_shadow {
     uint8_t he_bss_color;
     struct iwx_mld_he_backoff he_trig[4];
     uint32_t he_flags, he_flags_mask;
+    uint8_t he_ref_addr[6];             /* STA_HE_CTXT ref_bssid_addr -> LINK_CONFIG */
     uint8_t awdl_bssid;                 /* listener: AWDL BSSID currently applied */
     uint8_t rx_ba_ref[16];              /* listener: active RX BA sessions per TID */
     uint16_t rx_ba_count;

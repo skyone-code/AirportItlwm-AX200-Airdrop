@@ -309,6 +309,7 @@ public:
     void    iwx_setup_vht_rates(struct iwx_softc *);
     void    iwx_setup_he_rates(struct iwx_softc *);
     int     iwx_config_he_sta(struct iwx_softc *, struct ieee80211_node *);
+    int     iwx_config_he_sta_id(struct iwx_softc *, uint8_t, const uint8_t *);
     int    iwx_mimo_enabled(struct iwx_softc *);
     static void    iwx_mac_ctxt_task(void *);
     static void    iwx_chan_ctxt_task(void *);
@@ -502,6 +503,9 @@ public:
     bool   scheduleSecondRetune(struct iwx_softc *, unsigned channel);
     int    scheduleHandleMac(struct iwx_softc *, uint32_t action);
     bool   scheduleHandleEnsure(struct iwx_softc *);
+    bool   scheduleMacXtxEnsure(struct iwx_softc *);
+    bool   scheduleMacXtxAssoc(struct iwx_softc *);
+    void   scheduleMacXtxRemove(struct iwx_softc *);
     bool   scheduleChannel6Ensure(struct iwx_softc *);
     void   scheduleChannel6Remove(struct iwx_softc *);
     static void    scheduleFollowTimeout(void *);
@@ -523,6 +527,7 @@ public:
     void   coexistenceBlockAckPauseStep(struct iwx_softc *);
     void   coexistencePeerPauseStep(struct iwx_softc *, AWDL::PeerSlot &);
     bool   coexistenceSendManagement(struct iwx_softc *, const uint8_t *, size_t, uint8_t kind, bool visit = false);
+    bool   coexistenceSendPeerManagement(struct iwx_softc *, AWDL::PeerSlot &, const uint8_t *, size_t, uint8_t kind);
     void   scheduleSecondManagementStep(struct iwx_softc *);
     int    iwx_auth(struct iwx_softc *);
     int    iwx_deauth(struct iwx_softc *);

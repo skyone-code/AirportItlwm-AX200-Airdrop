@@ -78,6 +78,7 @@ public:
 
     IOReturn initializeNetwork(IO80211Controller *controller, IOWorkLoop *workLoop,
                                const ether_addr &address);
+    UInt getTSOOptions(IOSkywalkNetworkInterface::IOSkywalkTSOOptions *options) override;
     IOReturn receiveManagementFrame(IO80211Controller *controller,
                                     const uint8_t *frame, size_t length,
                                     uint32_t flags, int32_t rssi);
@@ -244,7 +245,7 @@ public:
                  "sets %u; version %u; multicast %u, unicast %u, action %u, minimum %u",
                  extensionRequestSets, data->version, data->unk1, data->unk2,
                  data->unk3, data->unk4);
-        setProperty("AWDLExtensionRequest", summary);
+        ITL_DIAG_PROP(this, "AWDLExtensionRequest", summary);
         return result;
     }
 
@@ -344,10 +345,13 @@ private:
     bool dataDeliverEnabled = false;
     unsigned dataDelivered = 0, dataDeliverFailed = 0;
     unsigned transmitCallbacks = 0, transmitPackets = 0, receiveSupplyCallbacks = 0;
+    unsigned transmitTsoPackets = 0, transmitTsoSegments = 0, transmitTsoMaxBytes = 0;
+    bool tsoMtuConfigured = false;
     bool transmitSampled = false;
     void noteTransmit(IOSkywalkPacket *const *, UInt32);
     void noteQueueState(const char *);
     UInt32 acceptTransmit(IOSkywalkPacket *const *, UInt32);
+    unsigned queueTsoTransmit(const uint8_t *, UInt32);
 
     // Each queued frame is a copy. next/order describe parked frames of one
     // peer: the next frame in that peer's list, and the parking order.
@@ -509,7 +513,7 @@ private:
         IOLockUnlock(gate);
 
         if (outcome == kIOReturnSuccess)
-            setProperty("AWDLLastStoredRequest", name);
+            ITL_DIAG_PROP(this, "AWDLLastStoredRequest", name);
         return outcome;
     }
 
@@ -581,7 +585,7 @@ private:
 
     IOReturn unsupported(const char *operation)
     {
-        setProperty("AWDLLastUnsupported", operation);
+        ITL_DIAG_PROP(this, "AWDLLastUnsupported", operation);
         return kIOReturnUnsupported;
     }
 };

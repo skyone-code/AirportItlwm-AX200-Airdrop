@@ -11,7 +11,10 @@ constexpr size_t kAmsduSubHeader = 14;
 constexpr size_t kAmsduQosHeader = 26;
 constexpr size_t kAmsduFcs = 4;
 constexpr size_t kAmsduBaselineMpdu = 3895;
-constexpr unsigned kAmsduMaxSubframes = 2;
+// 802.11ac VHT peers accept A-MSDUs up to 11454 octets (the same limit the AWDL TLC is configured with).
+constexpr size_t kAmsduVhtMpdu = 11454;
+// Enough subframes for the VHT limit (~7 full 1500-byte frames).
+constexpr unsigned kAmsduMaxSubframes = 8;
 
 inline size_t amsduPad(size_t subframeLength)
 {

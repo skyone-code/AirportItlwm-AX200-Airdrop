@@ -177,14 +177,14 @@ setAWDL_PEER_TRAFFIC_REGISTRATION(OSObject *object, struct apple80211_awdl_peer_
         void *peerManager = itlAWDLGetPeerManager(fAWDLInterface);
         if (peerManager != nullptr) {
             const uint32_t callerVersion = data->version;
-            setProperty("AWDL_RTGOriginalVersion", callerVersion, 32);
+            ITL_DIAG_PROP(this, "AWDL_RTGOriginalVersion", callerVersion, 32);
             data->version = 1;
             const int result = itlAWDLSetPeerTrafficRegistration(peerManager, data);
             data->version = callerVersion;
-            setProperty("AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32);
+            ITL_DIAG_PROP(this, "AWDL_RTGTrafficResult", static_cast<uint32_t>(result), 32);
             return static_cast<IOReturn>(result);
         }
-        setProperty("AWDL_RTGTrafficManager", "not-published");
+        ITL_DIAG_PROP(this, "AWDL_RTGTrafficManager", "not-published");
     }
     return kIOReturnSuccess;
 }
@@ -327,7 +327,7 @@ getCHANNELS_INFO(OSObject *object, struct apple80211_channels_info *data)
     };
     snprintf(last, sizeof(last), "#%u 6=%c 36=%c 44=%c 149=%c", ++queries, state(6), state(36), state(44),
              state(149));
-    setProperty("ItlwmChannelsInfoVirtualLast", last);
+    ITL_DIAG_PROP(this, "ItlwmChannelsInfoVirtualLast", last);
     return kIOReturnSuccess;
 }
 

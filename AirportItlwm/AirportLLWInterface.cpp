@@ -79,14 +79,16 @@ static uint64_t llwNowNs()
 // point where native fills those fields.
 static void llwLogSideCarState(const char *tag, void *peerManager, IO80211Controller *controller)
 {
+#if ITL_DIAG_ENABLED
+
     char value[256];
     char key[64];
     snprintf(key, sizeof(key), "ItlwmLLWSideCar_%s", tag);
     if (peerManager == nullptr) {
         snprintf(value, sizeof(value), "peerManager=null");
         if (controller) {
-            controller->setProperty("ItlwmLLWSideCarLast", value);
-            controller->setProperty("ItlwmLLWSideCarPrePost", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarLast", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPrePost", value);
             controller->setProperty(key, value);
         }
         return;
@@ -96,8 +98,8 @@ static void llwLogSideCarState(const char *tag, void *peerManager, IO80211Contro
     if (base == nullptr) {
         snprintf(value, sizeof(value), "base=null");
         if (controller) {
-            controller->setProperty("ItlwmLLWSideCarLast", value);
-            controller->setProperty("ItlwmLLWSideCarPrePost", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarLast", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPrePost", value);
             controller->setProperty(key, value);
         }
         return;
@@ -109,12 +111,12 @@ static void llwLogSideCarState(const char *tag, void *peerManager, IO80211Contro
         snprintf(value, sizeof(value),
                  "flag3f32=%u realtimeFba2=%u peer=null", sidecarFlag, realtimeFlag);
         if (controller) {
-            controller->setProperty("ItlwmLLWSideCarLast", value);
-            controller->setProperty("ItlwmLLWSideCarPrePost", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarLast", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPrePost", value);
             controller->setProperty(key, value);
-            controller->setProperty("ItlwmLLWSideCarFlag", sidecarFlag, 8);
-            controller->setProperty("ItlwmLLWSideCarRealtime", realtimeFlag, 8);
-            controller->setProperty("ItlwmLLWSideCarPeerMAC", "none");
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarFlag", sidecarFlag, 8);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarRealtime", realtimeFlag, 8);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPeerMAC", "none");
         }
         return;
     }
@@ -125,11 +127,11 @@ static void llwLogSideCarState(const char *tag, void *peerManager, IO80211Contro
                  "flag3f32=%u realtimeFba2=%u peer=%p peerBase=null",
                  sidecarFlag, realtimeFlag, sidecarPeer);
         if (controller) {
-            controller->setProperty("ItlwmLLWSideCarLast", value);
-            controller->setProperty("ItlwmLLWSideCarPrePost", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarLast", value);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPrePost", value);
             controller->setProperty(key, value);
-            controller->setProperty("ItlwmLLWSideCarFlag", sidecarFlag, 8);
-            controller->setProperty("ItlwmLLWSideCarRealtime", realtimeFlag, 8);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarFlag", sidecarFlag, 8);
+            ITL_DIAG_PROP(controller, "ItlwmLLWSideCarRealtime", realtimeFlag, 8);
         }
         return;
     }
@@ -146,19 +148,20 @@ static void llwLogSideCarState(const char *tag, void *peerManager, IO80211Contro
         snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x",
                  peerBase[0x10], peerBase[0x11], peerBase[0x12],
                  peerBase[0x13], peerBase[0x14], peerBase[0x15]);
-        controller->setProperty("ItlwmLLWSideCarLast", value);
-        controller->setProperty("ItlwmLLWSideCarPrePost", value);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarLast", value);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPrePost", value);
         controller->setProperty(key, value);
-        controller->setProperty("ItlwmLLWSideCarFlag", sidecarFlag, 8);
-        controller->setProperty("ItlwmLLWSideCarRealtime", realtimeFlag, 8);
-        controller->setProperty("ItlwmLLWSideCarPeerCap", peerBase[0x49], 8);
-        controller->setProperty("ItlwmLLWSideCarPeerMAC", mac);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarFlag", sidecarFlag, 8);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarRealtime", realtimeFlag, 8);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPeerCap", peerBase[0x49], 8);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPeerMAC", mac);
         char dump[600];
         size_t used = 0;
         for (size_t i = 0; i < 0x100 && used + 4 < sizeof(dump); ++i)
             used += snprintf(dump + used, sizeof(dump) - used, "%02x", peerBase[i]);
-        controller->setProperty("ItlwmLLWSideCarPeerDump", dump);
+        ITL_DIAG_PROP(controller, "ItlwmLLWSideCarPeerDump", dump);
     }
+#endif
 }
 
 // Rolling read-only trace for the first LLW entry points after the camera starts.
@@ -167,6 +170,8 @@ static uint32_t gLLWTraceSeq;
 static int gLLWTraceFlag = -1;
 static void llwTrace(const char *tag, void *peerManager, IO80211Controller *controller)
 {
+#if ITL_DIAG_ENABLED
+
     if (controller == nullptr)
         return;
     int flag = -1;
@@ -193,9 +198,10 @@ static void llwTrace(const char *tag, void *peerManager, IO80211Controller *cont
     snprintf(value, sizeof(value), "%s f=%d p=%p cap=%u", tag, flag, peer, cap);
     snprintf(key, sizeof(key), "ItlwmLLWTrace%u", gLLWTraceSeq & 15);
     controller->setProperty(key, value);
-    controller->setProperty("ItlwmLLWTraceSeq", gLLWTraceSeq + 1, 32);
+    ITL_DIAG_PROP(controller, "ItlwmLLWTraceSeq", gLLWTraceSeq + 1, 32);
     ++gLLWTraceSeq;
     gLLWTraceFlag = flag;
+#endif
 }
 
 bool ItlLLWInterface::init()
@@ -222,19 +228,19 @@ void ItlLLWInterface::applyRealtime(bool enable)
         int value = 1;
         PE_parse_boot_argn("itlawdlrealtime", &value, sizeof(value));
         realtimeMode = value;
-        setProperty("ItlwmLLWRealtimeMode", realtimeMode, 32);
+        ITL_DIAG_PROP(this, "ItlwmLLWRealtimeMode", realtimeMode, 32);
     }
     if (enable && realtimeMode == 0)
         return;
     if (!parent) {
-        setProperty("ItlwmLLWRealtimeState", "no-parent");
+        ITL_DIAG_PROP(this, "ItlwmLLWRealtimeState", "no-parent");
         return;
     }
     void *peerManager = itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent));
     if (!peerManager) {
         // The family may not have published the peer manager at the first link-up; publish()
         // retries while the stream keeps delivering frames.
-        setProperty("ItlwmLLWRealtimeState", "no-peer-manager");
+        ITL_DIAG_PROP(this, "ItlwmLLWRealtimeState", "no-peer-manager");
         return;
     }
     llwLogSideCarState("apply-realtime", peerManager, controller);
@@ -245,15 +251,15 @@ void ItlLLWInterface::applyRealtime(bool enable)
         int value = 0;
         PE_parse_boot_argn("itlawdlrtginject", &value, sizeof(value));
         rtgInject = value;
-        setProperty("ItlwmLLWRealtimeRtgInject", rtgInject, 32);
+        ITL_DIAG_PROP(this, "ItlwmLLWRealtimeRtgInject", rtgInject, 32);
     }
     if (enable && rtgInject != 0) {
         static uint32_t findPeerProbes;
         if (findPeerProbes < 20) {
             const uint8_t cameraMac[6] = {0x6a, 0x15, 0x7f, 0xb7, 0x54, 0xff};
             void *hit = itlLLWFindPeer(peerManager, cameraMac);
-            setProperty("AWDL_RTGFindPeer", (unsigned long long)(uintptr_t)hit, 64);
-            setProperty("AWDL_RTGFindPeerProbe", findPeerProbes, 32);
+            ITL_DIAG_PROP(this, "AWDL_RTGFindPeer", (unsigned long long)(uintptr_t)hit, 64);
+            ITL_DIAG_PROP(this, "AWDL_RTGFindPeerProbe", findPeerProbes, 32);
             ++findPeerProbes;
         }
         // Give the real traffic registration one isolated shot. It waits for the peer's AF status
@@ -265,7 +271,7 @@ void ItlLLWInterface::applyRealtime(bool enable)
             thread_call_t call = thread_call_allocate(&ItlLLWInterface::rtgRegistrationThread, this);
             if (call) {
                 thread_call_enter(call);
-                setProperty("ItlwmLLWRealtimeState", "rtg-pending");
+                ITL_DIAG_PROP(this, "ItlwmLLWRealtimeState", "rtg-pending");
                 // Let the native registration own the first transition. Setting fba2/f5f4 here
                 // makes native take its "already active" path and reject the UMI.
                 return;
@@ -274,7 +280,7 @@ void ItlLLWInterface::applyRealtime(bool enable)
             rtgRegistrationStarted = false;
         }
         if (!rtgRegistrationDone) {
-            setProperty("ItlwmLLWRealtimeState", "rtg-pending");
+            ITL_DIAG_PROP(this, "ItlwmLLWRealtimeState", "rtg-pending");
             return;
         }
     }
@@ -282,11 +288,11 @@ void ItlLLWInterface::applyRealtime(bool enable)
     itlLLWSetDataActiveRealTimePeer(peerManager, enable);
     realtimeApplied = enable;
     ++realtimeAttempts;
-    setProperty("ItlwmLLWRealtimeState", enable ? "realtime" : "data");
-    setProperty("ItlwmLLWRealtimeAttempts", realtimeAttempts, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWRealtimeState", enable ? "realtime" : "data");
+    ITL_DIAG_PROP(this, "ItlwmLLWRealtimeAttempts", realtimeAttempts, 32);
 #else
     (void)enable;
-    setProperty("ItlwmLLWRealtimeState", "unsupported-target");
+    ITL_DIAG_PROP(this, "ItlwmLLWRealtimeState", "unsupported-target");
 #endif
 }
 
@@ -322,19 +328,19 @@ static void rtgWrite32(void *peerManager, uint32_t offset, uint32_t value)
 void ItlLLWInterface::injectRtgRegistration()
 {
     if (!parent) {
-        setProperty("AWDL_RTGSynthStage", "no-parent");
+        ITL_DIAG_PROP(this, "AWDL_RTGSynthStage", "no-parent");
         return;
     }
     void *peerManager = itlLLWGetPeerManager(static_cast<IO80211SkywalkInterface *>(parent));
     if (!peerManager) {
-        setProperty("AWDL_RTGSynthStage", "no-peer-manager");
+        ITL_DIAG_PROP(this, "AWDL_RTGSynthStage", "no-peer-manager");
         return;
     }
     const uint8_t cameraMac[6] = {0x6a, 0x15, 0x7f, 0xb7, 0x54, 0xff};
     void *peer = itlLLWFindPeer(peerManager, cameraMac);
-    setProperty("AWDL_RTGSynthPeer", (unsigned long long)(uintptr_t)peer, 64);
+    ITL_DIAG_PROP(this, "AWDL_RTGSynthPeer", (unsigned long long)(uintptr_t)peer, 64);
     if (!peer) {
-        setProperty("AWDL_RTGSynthStage", "no-peer");
+        ITL_DIAG_PROP(this, "AWDL_RTGSynthStage", "no-peer");
         return;
     }
     RtgRegistration reg = {};
@@ -349,31 +355,31 @@ void ItlLLWInterface::injectRtgRegistration()
     reg.reserved2[1] = 0x10;
 
     uint32_t state = rtgRead32(peerManager, 0x102ac);
-    setProperty("AWDL_RTGStatePre", state, 32);
-    setProperty("AWDL_RTG6b2Pre", rtgRead32(peerManager, 0x6b2), 32);
-    setProperty("AWDL_RTGFba2Pre", rtgRead32(peerManager, 0xfba2), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGStatePre", state, 32);
+    ITL_DIAG_PROP(this, "AWDL_RTG6b2Pre", rtgRead32(peerManager, 0x6b2), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGFba2Pre", rtgRead32(peerManager, 0xfba2), 32);
     // Observation build: the native path rewrites this word to 1 before it checks for 2, so seeding
     // it here cannot survive the call. Leave the native state untouched.
-    setProperty("AWDL_RTGStateForced", (uint32_t)0, 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGStateForced", (uint32_t)0, 32);
     uint64_t start = 0;
     clock_get_uptime(&start);
-    setProperty("AWDL_RTGSynthStage", "calling-native");
+    ITL_DIAG_PROP(this, "AWDL_RTGSynthStage", "calling-native");
     IOReturn result = itlLLWSetPeerTrafficRegistration(peerManager, &reg);
     uint64_t end = 0;
     clock_get_uptime(&end);
     uint64_t elapsed = 0;
     absolutetime_to_nanoseconds(end - start, &elapsed);
-    setProperty("AWDL_RTGSynthResult", (uint32_t)result, 32);
-    setProperty("AWDL_RTGSynthElapsedMs", (uint32_t)(elapsed / 1000000), 32);
-    setProperty("AWDL_RTGStatePost", rtgRead32(peerManager, 0x102ac), 32);
-    setProperty("AWDL_RTG6b2Post", rtgRead32(peerManager, 0x6b2), 32);
-    setProperty("AWDL_RTGFba2Post", rtgRead32(peerManager, 0xfba2), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGSynthResult", (uint32_t)result, 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGSynthElapsedMs", (uint32_t)(elapsed / 1000000), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGStatePost", rtgRead32(peerManager, 0x102ac), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTG6b2Post", rtgRead32(peerManager, 0x6b2), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGFba2Post", rtgRead32(peerManager, 0xfba2), 32);
     IOSleep(200);
-    setProperty("AWDL_RTGStatePost200", rtgRead32(peerManager, 0x102ac), 32);
-    setProperty("AWDL_RTG6b2Post200", rtgRead32(peerManager, 0x6b2), 32);
-    setProperty("AWDL_RTGFba2Post200", rtgRead32(peerManager, 0xfba2), 32);
-    setProperty("AWDL_RTGSynthStage", "done");
-    setProperty("AWDL_RTGSynthDone", 1, 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGStatePost200", rtgRead32(peerManager, 0x102ac), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTG6b2Post200", rtgRead32(peerManager, 0x6b2), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGFba2Post200", rtgRead32(peerManager, 0xfba2), 32);
+    ITL_DIAG_PROP(this, "AWDL_RTGSynthStage", "done");
+    ITL_DIAG_PROP(this, "AWDL_RTGSynthDone", 1, 32);
 }
 
 bool ItlLLWInterface::setLinkAddress(const uint8_t *address)
@@ -397,7 +403,7 @@ bool ItlLLWInterface::setLinkAddress(const uint8_t *address)
     if (interface == nullptr)
         return false;
     const bool ok = ifnet_set_lladdr(interface, address, 6) == 0;
-    setProperty("ItlwmLLWLinkAddressSynced", ok);
+    ITL_DIAG_PROP(this, "ItlwmLLWLinkAddressSynced", ok);
     llwLogSideCarState("post-link-address", pm, controller);
     return ok;
 }
@@ -410,9 +416,9 @@ void ItlLLWInterface::free()
 
 void ItlLLWInterface::stage(const char *name)
 {
-    setProperty("ItlwmLLWStage", name);
+    ITL_DIAG_PROP(this, "ItlwmLLWStage", name);
     if (controller)
-        controller->setProperty("ItlwmLLWStage", name);
+        ITL_DIAG_PROP(controller, "ItlwmLLWStage", name);
 }
 
 const char *ItlLLWInterface::bsdName()
@@ -437,9 +443,9 @@ IOReturn ItlLLWInterface::bringUp(IO80211Controller *owner, IOWorkLoop *loop, AW
     workLoop->retain();
     auto fail = [this](const char *where, IOReturn result) {
         stage(where);
-        setProperty("ItlwmLLWFailure", result, 32);
+        ITL_DIAG_PROP(this, "ItlwmLLWFailure", result, 32);
         if (controller)
-            controller->setProperty("ItlwmLLWFailure", result, 32);
+            ITL_DIAG_PROP(controller, "ItlwmLLWFailure", result, 32);
         tearDown();
         return result;
     };
@@ -518,7 +524,7 @@ IOReturn ItlLLWInterface::bringUp(IO80211Controller *owner, IOWorkLoop *loop, AW
     memcpy(info.bytes + 0x3c, &headroom, sizeof(headroom));
     put32(0x40, 4);
     // Apple takes the headroom off the two frame size defaults rather than setting them.
-    setProperty("ItlwmLLWDefaultFrameSizes", (UInt64(get32(0x48)) << 32) | get32(0x4c), 64);
+    ITL_DIAG_PROP(this, "ItlwmLLWDefaultFrameSizes", (UInt64(get32(0x48)) << 32) | get32(0x4c), 64);
     const size_t frameSizeOffsets[] = {0x48, 0x4c};
     for (size_t offset : frameSizeOffsets)
         if (get32(offset) > headroom)
@@ -541,8 +547,8 @@ IOReturn ItlLLWInterface::bringUp(IO80211Controller *owner, IOWorkLoop *loop, AW
         queue->enable();
     registerService(kIOServiceAsynchronous);
     setRunningState(false);
-    setProperty("ItlwmLLWReceiveRule", UInt64(receiveRule), 32);
-    setProperty("ItlwmLLWBSDName", bsdName());
+    ITL_DIAG_PROP(this, "ItlwmLLWReceiveRule", UInt64(receiveRule), 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWBSDName", bsdName());
     stage("registered");
     publish(true);
     return kIOReturnSuccess;
@@ -595,8 +601,8 @@ IOReturn ItlLLWInterface::prepareBSDInterface(struct __ifnet *ifp, unsigned int 
     if (result == kIOReturnSuccess && ifp) {
         bsdInterface = reinterpret_cast<ifnet_t>(ifp);
         const errno_t error = ifnet_set_mtu(bsdInterface, mtu);
-        setProperty("ItlwmLLWMtu", mtu, 32);
-        setProperty("ItlwmLLWMtuResult", error, 32);
+        ITL_DIAG_PROP(this, "ItlwmLLWMtu", mtu, 32);
+        ITL_DIAG_PROP(this, "ItlwmLLWMtuResult", error, 32);
     }
     return result;
 }
@@ -650,7 +656,7 @@ SInt32 ItlLLWInterface::setInterfaceEnable(bool enable)
             memcmp(linkAddress, "\0\0\0\0\0\0", sizeof(linkAddress)) != 0)
         {
             const bool ok = ifnet_set_lladdr(bsdInterface, linkAddress, sizeof(linkAddress)) == 0;
-            setProperty("ItlwmLLWEnableReapply", ok);
+            ITL_DIAG_PROP(this, "ItlwmLLWEnableReapply", ok);
         }
         reportLinkStatus(3, 0x80);
         llwLogSideCarState("post-report-link", pm, controller);
@@ -695,32 +701,32 @@ void ItlLLWInterface::publish(bool force)
     if (!force && events - lastPublished < 64)
         return;
     lastPublished = events;
-    setProperty("ItlwmLLWEnableCalls", enableCalls, 32);
-    setProperty("ItlwmLLWDisableCalls", disableCalls, 32);
-    setProperty("ItlwmLLWTxOffered", txOffered, 32);
-    setProperty("ItlwmLLWTxForwarded", txForwarded, 32);
-    setProperty("ItlwmLLWTxDropped", txDropped, 32);
-    setProperty("ItlwmLLWTxCompleteFailed", txCompleteFailed, 32);
-    setProperty("ItlwmLLWRxWanted", rxWanted, 32);
-    setProperty("ItlwmLLWRxDelivered", rxDelivered, 32);
-    setProperty("ItlwmLLWRxFailed", rxFailed, 32);
-    setProperty("ItlwmLLWAWDLRxParseBad", awdlRxParseBad, 32);
-    setProperty("ItlwmLLWAWDLRxNotOurs", awdlRxNotOurs, 32);
-    setProperty("ItlwmLLWAWDLRxSelf", awdlRxSelf, 32);
-    setProperty("ItlwmLLWAWDLRxAllocFail", awdlRxAllocFail, 32);
-    setProperty("ItlwmLLWAWDLRxPrepFail", awdlRxPrepFail, 32);
-    setProperty("ItlwmLLWAWDLRxCopyFail", awdlRxCopyFail, 32);
-    setProperty("ItlwmLLWAWDLRxQueueFail", awdlRxQueueFail, 32);
-    setProperty("ItlwmLLWAWDLRxDelivered", awdlRxDelivered, 32);
-    setProperty("ItlwmLLWAWDLRxDisabled", awdlRxDisabled, 32);
-    setProperty("ItlwmLLWAWDLRxMetaOther", awdlRxMetaOther, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWEnableCalls", enableCalls, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWDisableCalls", disableCalls, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWTxOffered", txOffered, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWTxForwarded", txForwarded, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWTxDropped", txDropped, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWTxCompleteFailed", txCompleteFailed, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWRxWanted", rxWanted, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWRxDelivered", rxDelivered, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWRxFailed", rxFailed, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxParseBad", awdlRxParseBad, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxNotOurs", awdlRxNotOurs, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxSelf", awdlRxSelf, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxAllocFail", awdlRxAllocFail, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxPrepFail", awdlRxPrepFail, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxCopyFail", awdlRxCopyFail, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxQueueFail", awdlRxQueueFail, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxDelivered", awdlRxDelivered, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxDisabled", awdlRxDisabled, 32);
+    ITL_DIAG_PROP(this, "ItlwmLLWAWDLRxMetaOther", awdlRxMetaOther, 32);
     char classes[96];
     snprintf(classes, sizeof(classes), "linklocal %u, uniquelocal %u, multicast %u, other %u",
              txClass[0], txClass[1], txClass[2], txClass[3]);
-    setProperty("ItlwmLLWTxDestinations", classes);
+    ITL_DIAG_PROP(this, "ItlwmLLWTxDestinations", classes);
     snprintf(classes, sizeof(classes), "linklocal %u, uniquelocal %u, multicast %u, other %u",
              rxClass[0], rxClass[1], rxClass[2], rxClass[3]);
-    setProperty("ItlwmLLWRxDestinationsSeen", classes);
+    ITL_DIAG_PROP(this, "ItlwmLLWRxDestinationsSeen", classes);
 }
 
 // Every frame llw0 sends goes into awdl0's ring, to be sent to the same peers on the same schedule. The packet
@@ -753,7 +759,7 @@ UInt32 ItlLLWInterface::transmit(IOSkywalkPacket *const *packets, UInt32 count)
         const IOReturn result = itlTxComplete(packetQueues[1], reinterpret_cast<void *const *>(packets + taken), batch, 0);
         if (result != kIOReturnSuccess) {
             ++txCompleteFailed;
-            setProperty("ItlwmLLWTxCompleteLastError", result, 32);
+            ITL_DIAG_PROP(this, "ItlwmLLWTxCompleteLastError", result, 32);
             break;
         }
         taken += batch;
